@@ -4,16 +4,16 @@
 On settled WEEKLY bars (tbl_prices_weekly, Monday-anchored), find stock names
 that had an EMA10>SMA40 bullish crossover within the last MAX_SINCE_CROSS_WEEKS
 weeks and are still above, ranked by the take-off odds score (V-reversal +
-expansion signature). Prints an alphabetized comma-delimited ticker list with
-freshness (calendar days since the crossover week) and posts a Slack summary.
+expansion signature). Prints a comma-delimited ticker list with freshness
+(calendar days since the crossover week) and posts a Slack summary.
 
 Ad-hoc:
     python3 weekly_takeoff.py            # full run (prints + Slack)
     python3 weekly_takeoff.py --no-slack # print only, no Slack
 
 Output format (stdout):
-    Line 1  comma list, alphabetical (paste into TOS Watchlist)
-    Line 2.. alphabetical: SYMBOL days-since-cross
+    Line 1  comma list, sorted by freshness ascending (most recent cross first)
+    Line 2.. freshness ascending: SYMBOL days-since-cross
 """
 import argparse
 import sys
@@ -102,7 +102,7 @@ def main():
 
     hits.sort(key=lambda x: x['score'], reverse=True)
     top = hits[:args.top]
-    top.sort(key=lambda x: x['sym'])  # alphabetical for output
+    top.sort(key=lambda x: (x['since_days'], x['sym']))  # freshness asc, then symbol
 
     # stdout lines
     csl = ', '.join(r['sym'] for r in top)
@@ -117,10 +117,10 @@ def main():
         return 0
 
     lines = [f'*[WEEKLY-TAKEOFF]* {last_date} — top {len(top)} (EMA10>SMA40 cross '
-             f'≤{config.MAX_SINCE_CROSS_WEEKS}wk, still above, settled weekly)']
-    lines.append(f'{csl}')
-    lines.append('```' + '\n'.join(
-        f"{r['sym']:<6} {r['since_days']:>4}d since CO" for r in top) + '```')
+             f'≤{config.MAX_SINCE_CROSS_WEEKS}wk, still above, settled weekly)',
+             csl,
+             '```' + '\n'.join(f"{r['sym']:<6} {r['since_days']:>4}d since CO" for r in top) + '```',
+             csl]
     msg = '\n'.join(lines)
     try:
         rp = requests.post(config.SLACK_WEBHOOK_URL,

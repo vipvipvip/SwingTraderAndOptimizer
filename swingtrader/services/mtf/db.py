@@ -81,6 +81,24 @@ CREATE TABLE IF NOT EXISTS mtf_guard_state (
     last_sweep_week VARCHAR(10) NOT NULL DEFAULT '',
     updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS universe_snapshots (
+    id SERIAL PRIMARY KEY,
+    mode VARCHAR(32) NOT NULL,
+    as_of_date DATE NOT NULL,
+    source VARCHAR(32) NOT NULL,
+    symbol VARCHAR(20) NOT NULL,
+    price NUMERIC(14,4),
+    rank INTEGER,
+    score NUMERIC(16,6),
+    extra JSONB,
+    generated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE (mode, as_of_date, source, symbol)
+);
+CREATE INDEX IF NOT EXISTS idx_universe_snapshots_mode_date
+    ON universe_snapshots(mode, as_of_date);
+CREATE INDEX IF NOT EXISTS idx_universe_snapshots_mode_source_date
+    ON universe_snapshots(mode, source, as_of_date);
 """
 
 
@@ -101,6 +119,34 @@ def ensure_guard_table(conn):
                 last_sweep_week VARCHAR(10) NOT NULL DEFAULT '',
                 updated_at TIMESTAMP NOT NULL DEFAULT NOW()
             )
+        """)
+    conn.commit()
+
+
+def ensure_universe_snapshots_table(conn):
+    with conn.cursor() as cur:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS universe_snapshots (
+                id SERIAL PRIMARY KEY,
+                mode VARCHAR(32) NOT NULL,
+                as_of_date DATE NOT NULL,
+                source VARCHAR(32) NOT NULL,
+                symbol VARCHAR(20) NOT NULL,
+                price NUMERIC(14,4),
+                rank INTEGER,
+                score NUMERIC(16,6),
+                extra JSONB,
+                generated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                UNIQUE (mode, as_of_date, source, symbol)
+            )
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_universe_snapshots_mode_date
+            ON universe_snapshots(mode, as_of_date)
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_universe_snapshots_mode_source_date
+            ON universe_snapshots(mode, source, as_of_date)
         """)
     conn.commit()
 
@@ -646,3 +692,60 @@ def compute_market_breadth_from_data(weekly_data, daily_data, is_etf=False):
     if total > 0:
         return uptrend / total * 100
     return None
+
+
+
+def save_universe_snapshot(conn, mode, as_of_date, source, rows, generated_at=None):
+    """Replace rows for (mode,as_of_date,source).
+
+    rows: iterable of dicts with symbol, optional price/rank/score/extra.
+    generated_at stamps all rows in this write so list-generation changes can be detected.
+    """
+    ensure_universe_snapshots_table(conn)
+    ts = generated_at or datetime.utcnow()
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM universe_snapshots WHERE mode=%s AND as_of_date=%s AND source=%s",
+            (mode, as_of_date, source))
+        for r in rows:
+            extra = r.get('extra')
+            cur.execute(
+                """
+                INSERT INTO universe_snapshots
+                    (mode, as_of_date, source, symbol, price, rank, score, extra, generated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (mode, as_of_date, source, symbol) DO UPDATE SET
+                    price=EXCLUDED.price, rank=EXCLUDED.rank, score=EXCLUDED.score,
+                    extra=EXCLUDED.extra, generated_at=EXCLUDED.generated_at
+                """,
+                (mode, as_of_date, source, r['symbol'],
+                 r.get('price'), r.get('rank'), r.get('score'),
+                 json.dumps(extra) if extra is not None else None, ts))
+    conn.commit()
+
+
+def load_universe_snapshot(conn, mode, as_of_date, source='combined'):
+    ensure_universe_snapshots_table(conn)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT symbol, price, rank, score, extra, generated_at
+            FROM universe_snapshots
+            WHERE mode=%s AND as_of_date=%s AND source=%s
+            ORDER BY rank NULLS LAST, symbol
+            """,
+            (mode, as_of_date, source))
+        rows = cur.fetchall()
+    return [{'symbol': r[0], 'price': float(r[1]) if r[1] is not None else None,
+             'rank': r[2], 'score': float(r[3]) if r[3] is not None else None,
+             'extra': r[4], 'generated_at': r[5]} for r in rows]
+
+
+def snapshot_generated_at(conn, mode, as_of_date, source='combined'):
+    ensure_universe_snapshots_table(conn)
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT MAX(generated_at) FROM universe_snapshots WHERE mode=%s AND as_of_date=%s AND source=%s",
+            (mode, as_of_date, source))
+        row = cur.fetchone()
+    return row[0] if row else None
