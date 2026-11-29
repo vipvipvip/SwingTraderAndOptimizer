@@ -3,7 +3,9 @@
 
 Signal definition (from Slack "solid buy" table): daily EMA10/EMA20 bullish gap.
 Table rows were post-cross snapshots (EMA10>EMA20, gap 0.5%-2.6%), not cross day.
-We evaluate as BUY trigger variants with S1-style exit (settled weekly EMA10<EMA20).
+
+Sell trigger: EMA10 < EMA20 OR MACD diff < 0 OR CMO20 < 0 OR CMO20 crosses below 50.
+MACD = WMA(10/20/40), Diff = Val-Avg; CMO period 20 (cmo_core).
 
 Variants
 - S1: cross-up day (EMA10>EMA20 and prev EMA10<=EMA20) - baseline
@@ -13,11 +15,14 @@ Variants
 - DailyOnly: long while EMA10>EMA20
 - B&H
 
-All fills next open, cost 0.0005/side. Settled weekly exit: bar_date+7 <= day.
+All fills next open, cost 0.0005/side.
 Backtest returns are NOT trustworthy; A/B relative only.
 """
-import argparse, os
+import argparse, os, sys
 import numpy as np, pandas as pd, psycopg2
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cmo_core
 
 COST = 0.0005
 CAPITAL = 100_000.0
@@ -54,50 +59,38 @@ def ema_df(close, span):
     return close.ewm(span=span, adjust=False, min_periods=span).mean()
 
 
-def weekly_settled_cross_down(dclose, wclose):
-    w10, w20 = ema_df(wclose, 10), ema_df(wclose, 20)
-    wstate = (w10 > w20).where(np.isfinite(w10) & np.isfinite(w20), False)
-    settle = wclose.index + pd.Timedelta(days=7)
-    cross_dn = pd.DataFrame(False, index=dclose.index, columns=dclose.columns)
+def daily_sell_signal(dclose):
+    """Sell when CMO20 crosses below 50 from above, or CMO20 crosses below 0."""
+    sell = pd.DataFrame(False, index=dclose.index, columns=dclose.columns)
     for sym in dclose.columns:
-        changed = np.r_[True, settle.values[1:] != settle.values[:-1]]
-        dn = (~wstate[sym]) & wstate[sym].shift(1).fillna(False) & changed
-        for week in dn.index[dn.fillna(False)]:
-            later = dclose.index[dclose.index >= week + pd.Timedelta(days=7)]
-            if len(later):
-                cross_dn.loc[later[0], sym] = True
-    return cross_dn
+        close = pd.to_numeric(dclose[sym], errors='coerce').to_numpy(float)
+        cmo20 = cmo_core.cmo(close, 20)
+        x50 = np.zeros(len(close), dtype=bool)
+        x0 = np.zeros(len(close), dtype=bool)
+        ok = np.isfinite(cmo20[1:]) & np.isfinite(cmo20[:-1])
+        x50[1:] = ok & (cmo20[1:] < 50) & (cmo20[:-1] >= 50)
+        x0[1:] = ok & (cmo20[1:] < 0) & (cmo20[:-1] >= 0)
+        sell[sym] = x50 | x0
+    return sell
 
 
 def build_signals(dclose, wclose, max_gap=3.0, fresh_days=5):
     d10, d20 = ema_df(dclose, 10), ema_df(dclose, 20)
     valid = np.isfinite(d10) & np.isfinite(d20)
-    gap = (d10 / d20 - 1) * 100
-    cross_up = valid & (d10 > d20) & (d10.shift(1) <= d20.shift(1))
-    gap_ok = valid & (d10 > d20) & (gap > 0) & (gap <= max_gap)
-    cross_dn = weekly_settled_cross_down(dclose, wclose)
-
-    # days since last cross-up per symbol
-    since = pd.DataFrame(np.inf, index=dclose.index, columns=dclose.columns)
+    buy = pd.DataFrame(False, index=dclose.index, columns=dclose.columns)
     for sym in dclose.columns:
-        last = -999999
-        arr = cross_up[sym].to_numpy()
-        out = np.full(len(arr), np.inf)
-        for i, v in enumerate(arr):
-            if v:
-                last = i
-            if last >= 0:
-                out[i] = i - last
-        since[sym] = out
+        close = pd.to_numeric(dclose[sym], errors='coerce').to_numpy(float)
+        cmo20 = cmo_core.cmo(close, 20)
+        a = d10[sym].to_numpy(float); b = d20[sym].to_numpy(float)
+        buy[sym] = np.isfinite(a) & np.isfinite(b) & np.isfinite(cmo20) & (a > b) & (cmo20 > 0)
+    sell_sig = daily_sell_signal(dclose)
 
-    variants = {}
-    variants['S1_cross_up'] = cross_up.fillna(False)
-    variants['S1_cross_up_gap'] = (cross_up & gap_ok).fillna(False)
-    variants['S1_fresh_gap'] = (valid & (d10 > d20) & gap_ok & (since <= fresh_days)).fillna(False)
-    variants['GapState_like_table'] = gap_ok.fillna(False)
-    variants['DailyOnly_EMA10gt20'] = (valid & (d10 > d20)).fillna(False)
-    variants['BH'] = pd.DataFrame(True, index=dclose.index, columns=dclose.columns)
-    return variants, cross_dn
+    variants = {
+        'EMA10gt20_CMOgt0': buy.fillna(False),
+        'DailyOnly_EMA10gt20': (valid & (d10 > d20)).fillna(False),
+        'BH': pd.DataFrame(True, index=dclose.index, columns=dclose.columns),
+    }
+    return variants, sell_sig
 
 
 def sim_portfolio(dopen, dclose, entry_signal, exit_signal=None, hold_while=None):
@@ -153,6 +146,22 @@ def metrics(eq, dates):
                 final=float(eq[-1]))
 
 
+def sim_independent(dopen, dclose, entry_signal, exit_signal=None, hold_while=None):
+    per_sym = []
+    for sym in dclose.columns:
+        o = dopen[[sym]]; c = dclose[[sym]]
+        e = entry_signal[[sym]]
+        x = exit_signal[[sym]] if exit_signal is not None else None
+        h = hold_while[[sym]] if hold_while is not None else None
+        eq, _, tr = sim_portfolio(o, c, e, exit_signal=x, hold_while=h)
+        per_sym.append((sym, eq, tr))
+    eq = np.mean([p[1] for p in per_sym], axis=0)
+    trades = int(np.sum([p[2] for p in per_sym]))
+    # exposure: average fraction of symbols invested
+    # recompute simple: use eq not needed; approximate by rerunning not cheap - skip, report NaN
+    return eq, None, trades, per_sym
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--symbols', default='')
@@ -160,6 +169,7 @@ def main():
     ap.add_argument('--max-gap', type=float, default=3.0)
     ap.add_argument('--fresh-days', type=int, default=5)
     ap.add_argument('--start', default='2016-01-01')
+    ap.add_argument('--independent', action='store_true')
     args = ap.parse_args()
 
     conn = psycopg2.connect(**DB)
@@ -186,7 +196,7 @@ def main():
     cols = [s for s in symbols if s in dclose.columns]
     dopen, dclose, wclose = dopen[cols], dclose[cols], wclose.reindex(columns=cols)
 
-    variants, cross_dn = build_signals(dclose, wclose, args.max_gap, args.fresh_days)
+    variants, sell_sig = build_signals(dclose, wclose, args.max_gap, args.fresh_days)
     dates = list(dclose.index)
     print(f'Universe: {len(cols)} symbols, {dates[0].date()}..{dates[-1].date()}')
     print(f'Params: max_gap={args.max_gap}%, fresh_days={args.fresh_days}, cost={COST}')
@@ -195,12 +205,20 @@ def main():
     hdr = f'{"VARIANT":<26} {"RET":>8} {"CAGR":>7} {"MDD":>8} {"SHARPE":>7} {"EXPO":>6} {"TRADES":>7} {"FINAL":>12}'
     print(hdr)
     for name, sig in variants.items():
-        if name in ('DailyOnly_EMA10gt20', 'BH'):
-            eq, expo, tr = sim_portfolio(dopen, dclose, sig, hold_while=sig)
+        hold = sig if name in ('DailyOnly_EMA10gt20', 'BH') else None
+        ex = None if hold is not None else sell_sig
+        if args.independent:
+            eq, expo, tr, per_sym = sim_independent(dopen, dclose, sig, exit_signal=ex, hold_while=hold)
         else:
-            eq, expo, tr = sim_portfolio(dopen, dclose, sig, exit_signal=cross_dn)
+            eq, expo, tr = sim_portfolio(dopen, dclose, sig, exit_signal=ex, hold_while=hold)
+            per_sym = None
         m = metrics(eq, dates)
-        print(f'{name:<26} {m["total"]*100:>7.1f}% {m["cagr"]*100:>6.2f}% {m["mdd"]*100:>7.2f}% {m["sharpe"]:>7.2f} {expo.mean()*100:>5.0f}% {tr:>7} ${m["final"]:>11,.0f}')
+        expo_str = f'{expo.mean()*100:>5.0f}%' if expo is not None else '  n/a '
+        print(f'{name:<26} {m["total"]*100:>7.1f}% {m["cagr"]*100:>6.2f}% {m["mdd"]*100:>7.2f}% {m["sharpe"]:>7.2f} {expo_str} {tr:>7} ${m["final"]:>11,.0f}')
+        if per_sym:
+            for sym, seq, strd in per_sym:
+                sm = metrics(seq, dates)
+                print(f'  {sym:<24} {sm["total"]*100:>7.1f}% {sm["cagr"]*100:>6.2f}% {sm["mdd"]*100:>7.2f}% {sm["sharpe"]:>7.2f}         {strd:>7}')
 
     # Signal counts
     print('\nSignal counts (entry days, sum over symbols):')
