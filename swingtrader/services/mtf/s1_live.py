@@ -27,7 +27,9 @@ STOCK_MODE = 'stock'
 SIGNAL_AUTO = 'auto'
 SIGNAL_CURRENT = 'current'
 SIGNAL_EMA_CMO_MACD = 'ema_cmo_macd'
-SIGNAL_CHOICES = (SIGNAL_AUTO, SIGNAL_CURRENT, SIGNAL_EMA_CMO_MACD)
+SIGNAL_EMA_CMO_MACD_STATE = 'ema_cmo_macd_state'
+SIGNAL_CHOICES = (SIGNAL_AUTO, SIGNAL_CURRENT, SIGNAL_EMA_CMO_MACD,
+                  SIGNAL_EMA_CMO_MACD_STATE)
 TAGS = {'etf': 'S1-ETF', 'stock': 'S1-STOCK'}
 COST = 0.0005
 REBALANCE_BAND_PCT = 20.0
@@ -158,7 +160,7 @@ def _signals(d, w, sig_date):
     return active
 
 
-def _signals_ema_cmo_macd(d):
+def _signals_by_mode(d, mode):
     active = set()
     for symbol in d.columns:
         closes = d[symbol].dropna()
@@ -166,7 +168,7 @@ def _signals_ema_cmo_macd(d):
             continue
         ind = cmo_core.indicators({'close': closes.to_numpy(dtype=float)},
                                   ma_type='wma')
-        arr = cmo_core.build_signal_arrays(ind, mode=SIGNAL_EMA_CMO_MACD)
+        arr = cmo_core.build_signal_arrays(ind, mode=mode)
         held = False
         for i in range(len(closes)):
             if not held and bool(arr['buy'][i]):
@@ -178,9 +180,17 @@ def _signals_ema_cmo_macd(d):
     return active
 
 
+def _signals_ema_cmo_macd(d):
+    return _signals_by_mode(d, SIGNAL_EMA_CMO_MACD)
+
+
+def _signals_ema_cmo_macd_state(d):
+    return _signals_by_mode(d, SIGNAL_EMA_CMO_MACD_STATE)
+
+
 def _resolve_signal(mode, choice):
     if choice == SIGNAL_AUTO:
-        return SIGNAL_EMA_CMO_MACD
+        return SIGNAL_EMA_CMO_MACD_STATE
     return choice
 
 
@@ -375,8 +385,12 @@ def _run(args):
         all_ok = True
         d, w = _load_history(conn, mode, pool, sig_date)
         signal = _resolve_signal(mode, getattr(args, 'signal', SIGNAL_AUTO))
-        targets = (_signals(d, w, sig_date) if signal == SIGNAL_CURRENT
-                   else _signals_ema_cmo_macd(d))
+        if signal == SIGNAL_CURRENT:
+            targets = _signals(d, w, sig_date)
+        elif signal == SIGNAL_EMA_CMO_MACD:
+            targets = _signals_ema_cmo_macd(d)
+        else:
+            targets = _signals_ema_cmo_macd_state(d)
         if not dry_run:
             executor._cancel_all_open_orders()
         positions = executor._get_alpaca_positions()
@@ -534,7 +548,7 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument('--mode', choices=[ETF_MODE, STOCK_MODE], required=True)
     p.add_argument('--signal', choices=SIGNAL_CHOICES, default=SIGNAL_AUTO,
-                   help='auto: both legs=ema_cmo_macd')
+                   help='auto: both legs=ema_cmo_macd_state')
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--no-slack', action='store_true')
     p.add_argument('--handover', action='store_true')

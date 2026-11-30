@@ -152,8 +152,9 @@ def main():
     p.add_argument('--max-attempts', type=int, default=MAX_ATTEMPTS)
     p.add_argument('--strategy', default='emasma')
     p.add_argument('--mode', choices=('all', 'stock', 'etf'), default='all')
-    p.add_argument('--signal', choices=('auto', 'current', 'ema_cmo_macd'),
-                   default='auto', help='auto: both legs=ema_cmo_macd')
+    p.add_argument('--signal', choices=('auto', 'current', 'ema_cmo_macd',
+                                        'ema_cmo_macd_state'),
+                   default='auto', help='auto: both legs=ema_cmo_macd_state')
     p.add_argument('--no-slack', action='store_true')
     p.add_argument('--skip-gate', action='store_true')
     p.add_argument('--sig-date')

@@ -232,7 +232,7 @@ class TestS1HandoverOnce(unittest.TestCase):
                          side_effect=lambda *a, **k: executed.append(a) or True),
             patch.object(s1_live, '_send_slack'),
             patch.object(s1_live, '_record_run'),
-            patch.object(s1_live, '_signals_ema_cmo_macd', return_value={'AAA'}),
+            patch.object(s1_live, '_signals_ema_cmo_macd_state', return_value={'AAA'}),
         ]
         entered = [p.start() for p in patches]
         try:
@@ -282,10 +282,17 @@ class TestS1HandoverOnce(unittest.TestCase):
 
 
 class TestS1SignalSelection(unittest.TestCase):
-    def test_auto_uses_ema_cmo_macd_on_both_legs(self):
+    def test_auto_uses_state_signal_on_both_legs(self):
         for mode in ('stock', 'etf'):
             self.assertEqual(s1_live._resolve_signal(mode, 'auto'),
+                             s1_live.SIGNAL_EMA_CMO_MACD_STATE)
+
+    def test_strict_explicit_signal_is_retained(self):
+        for mode in ('stock', 'etf'):
+            self.assertEqual(s1_live._resolve_signal(mode, 'ema_cmo_macd'),
                              s1_live.SIGNAL_EMA_CMO_MACD)
+            self.assertEqual(s1_live._resolve_signal(mode, 'ema_cmo_macd_state'),
+                             s1_live.SIGNAL_EMA_CMO_MACD_STATE)
 
     def test_current_keeps_legacy_signal_on_both_legs(self):
         for mode in ('stock', 'etf'):
