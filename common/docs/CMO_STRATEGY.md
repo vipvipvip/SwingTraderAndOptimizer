@@ -3,8 +3,10 @@
 **Status:** research complete 2026-11-16; was live 2026-11-18/19 on `#PA368CPXNS13`.
 **Retired 2026-11-20:** owner-directed S1 full replace. `swingtrader-cmo-bounce.timer` and its
 `cmo_live.py` entrypoint are unchanged, but `cmo_live.py` now dispatches to
-`s1_live.py --mode stock`; `cmo_core.py` / `backtest_cmo.py` / the CMO Bounce40 rules below are
-historical reference only. `cmo_universe.py` remains live as the S1 stock pool source. ETF
+`s1_live.py --mode stock`. `cmo_core.py` / `backtest_cmo.py` / the CMO Bounce40 rules below are
+historical reference only except `build_signal_arrays(mode='ema_cmo_macd')`, which became the S1
+stock and ETF signal on 2026-11-29: daily EMA10/20 cross-up + CMO20>0 + MACD Diff>0 entry,
+daily EMA10/20 cross-down exit. `cmo_universe.py` remains live as the S1 stock pool source. ETF
 `emasma` was also replaced by S1; CoreEW / Daily Signal are unchanged. See §5k for the retired
 install/handover history.
 
@@ -576,3 +578,51 @@ swingtrader/services/optimizer/venv/bin/python3 swingtrader/services/mtf/cmo_liv
 swingtrader/services/optimizer/venv/bin/python3 swingtrader/services/mtf/cmo_live.py --dry-run --handover --no-slack --sig-date 2026-11-17
 swingtrader/services/optimizer/venv/bin/python3 swingtrader/services/mtf/cmo_live.py --dry-run --assume-flat --no-slack --sig-date 2026-09-22
 ```
+
+## 5l. S1 daily EMA/CMO/MACD signal goes live on both legs (2026-11-29)
+
+Owner directed the same daily signal on both paper legs after chart review showed it
+matched Thinkorswim exactly on TSN/VIK/TSCO/TNL/LUV/RYTM. No weekly crossover is used by the
+live S1 path: `s1_live.py --signal auto` resolves to `ema_cmo_macd` for stocks and ETFs.
+
+- **Entry:** settled daily EMA10 crosses above EMA20, CMO20 > 0, and MACD Diff > 0
+  (MACD = 10/20/40 weighted; `Diff = Val − Avg`).
+- **Exit:** settled daily EMA10 crosses below EMA20 only. CMO/MACD going negative while
+  EMA10 remains above EMA20 is a no-op.
+- **Weekly CO:** only the legacy `--signal current` path uses the settled weekly EMA10
+  cross-down exit (`bar_date + 7 <= sig_date`); that is rollback, not live S1. Daily Signal's
+  WCO∧DCO is a separate Slack-only strategy.
+- **Why:** removes the weekly-era stuck-entry defect on stocks (AAOI/ASTS/BJ) and the
+  daily-entry/weekly-exit mismatch on ETFs. Trade book remains long/flat, equal-weight,
+  sell-first, with 0.05%/side cost and 10:25 ET market orders after the data gate.
+- **Backtest standard:** all S1 A/B from 2026-11-29 use saved per-day `universe_snapshots`
+  PIT lists (`mode=s1_stock_pit`, `source=combined`); dynamic five-source `cmo_universe`
+  remains the live stock pool only. Stock PIT A/B (2016-10-10→2026-11-27): current
+  +1471.2% / -37.77% DD / 1.16 Sharpe vs `ema_cmo_macd` +362.1% / -36.26% DD / 0.76
+  Sharpe. These are relative research results, not return expectations.
+
+CLI/rollback:
+
+| Path | Live default | Rollback |
+|---|---|---|
+| `cmo_live.py` → `s1_live.py --mode stock` | `auto` = `ema_cmo_macd` | `--signal current` |
+| `executor_retry.py --mode etf` → `s1_live.py --mode etf` | `auto` = `ema_cmo_macd` | `--signal current` |
+
+Verification (2026-11-29): `python3 -m compileall -q swingtrader/services/mtf`,
+`git diff --check`, and 103 unittests passed. Stock dry-run @2026-11-25: `pool=97
+signal=ema_cmo_macd held=88 targets=56 exits=34`. ETF dry-run @2026-11-25:
+`pool=28 signal=ema_cmo_macd held=16 targets=4 exits=13`, targets
+`XLP,XLRE,XLU,XLY`. Installed systemd units were not changed; the next 10:25 ET
+invocation picks up the code without a restart.
+
+Clean cutover is explicit/manual after 10:00 ET (never during the 09:30–10:00 warm-up):
+
+```
+swingtrader/services/optimizer/venv/bin/python3 swingtrader/services/mtf/cmo_live.py --handover --dry-run --no-slack --skip-gate
+swingtrader/services/optimizer/venv/bin/python3 swingtrader/services/mtf/s1_live.py --mode etf --handover --dry-run --no-slack --skip-gate
+swingtrader/services/optimizer/venv/bin/python3 swingtrader/services/mtf/cmo_live.py --handover
+swingtrader/services/optimizer/venv/bin/python3 swingtrader/services/mtf/s1_live.py --mode etf --handover
+```
+
+Slack summaries append the current Alpaca position tickers (comma-delimited) on execute,
+handover, and recap; dry-run uses simulated positions for the post-buy list.

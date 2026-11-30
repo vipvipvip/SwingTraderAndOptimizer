@@ -529,7 +529,7 @@ def main(argv=None):
     p.add_argument('--ma-type', choices=['wma', 'ema'], default='wma')
     p.add_argument('--window', type=int, default=10)
     p.add_argument('--mode',
-                   choices=['armed', 'any_in_window', 'same_bar', 'chain', 'cmo_bb'],
+                   choices=['armed', 'any_in_window', 'same_bar', 'chain', 'cmo_bb', 'cmo20_state', 'ema_cmo_macd'],
                    default='armed')
     p.add_argument('--sell-mode', choices=['mirror', 'any'], default='mirror')
     p.add_argument('--fill', choices=['open', 'close'], default='open')

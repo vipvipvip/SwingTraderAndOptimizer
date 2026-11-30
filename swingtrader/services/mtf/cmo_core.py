@@ -46,7 +46,7 @@ WINDOW = 10
 WARMUP_BARS = 80
 
 _MA_TYPES = ('wma', 'ema')
-_WINDOW_MODES = ('armed', 'any_in_window', 'same_bar', 'chain', 'cmo_bb')
+_WINDOW_MODES = ('armed', 'any_in_window', 'same_bar', 'chain', 'cmo_bb', 'cmo20_state', 'ema_cmo_macd')
 _SELL_MODES = ('mirror', 'any')
 
 _NO_DAYS = 10 ** 6
@@ -328,7 +328,16 @@ def build_signal_arrays(ind: dict, window: int = WINDOW, mode: str = 'armed',
     ema_bull = np.isfinite(ema10) & np.isfinite(sma20) & (ema10 > sma20)
     ema_bear = np.isfinite(ema10) & np.isfinite(sma20) & (ema10 < sma20)
 
-    if mode == 'cmo_bb':
+    if mode == 'ema_cmo_macd':
+        # Buy: daily EMA10 crosses above EMA20 with CMO20>0 and MACD Diff>0.
+        # Sell: daily EMA10 crosses below EMA20 only; CMO/MACD negative are no-op.
+        buy_raw = valid & _cross_up_event(ema10, bb_mid) & np.isfinite(cmo) & (cmo > 0) & macd_bull
+        sell_all = valid & _cross_down_event(ema10, bb_mid)
+    elif mode == 'cmo20_state':
+        # Pure CMO20 state: long while CMO20 > 0, flat while <= 0. Research-only variant.
+        buy_raw = valid & np.isfinite(cmo) & (cmo > 0)
+        sell_all = valid & np.isfinite(cmo) & (cmo <= 0)
+    elif mode == 'cmo_bb':
         buy_raw = valid & cmo_up & (ema10 > bb_mid)
         sell_all = valid & cmo_down & (ema10 < bb_mid)
     elif mode == 'chain':
@@ -352,7 +361,7 @@ def build_signal_arrays(ind: dict, window: int = WINDOW, mode: str = 'armed',
         sell_all = (valid & macd_bear & ema_bear
                     & _within(last_cmo_down, window) & _within(last_bb_down, window))
 
-    if mode not in ('same_bar', 'chain', 'cmo_bb') and sell_mode == 'any':
+    if mode not in ('same_bar', 'chain', 'cmo_bb', 'cmo20_state', 'ema_cmo_macd') and sell_mode == 'any':
         # Sensitivity only: any one bearish condition in the window is an exit.
         sell_all = (valid & (_rolling_any(cmo_down, window) | _rolling_any(bb_down, window)
                              | _rolling_any(macd_bear, window) | _rolling_any(ema_bear, window)))

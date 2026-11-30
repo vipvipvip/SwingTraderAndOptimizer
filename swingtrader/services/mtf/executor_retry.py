@@ -152,6 +152,8 @@ def main():
     p.add_argument('--max-attempts', type=int, default=MAX_ATTEMPTS)
     p.add_argument('--strategy', default='emasma')
     p.add_argument('--mode', choices=('all', 'stock', 'etf'), default='all')
+    p.add_argument('--signal', choices=('auto', 'current', 'ema_cmo_macd'),
+                   default='auto', help='auto: both legs=ema_cmo_macd')
     p.add_argument('--no-slack', action='store_true')
     p.add_argument('--skip-gate', action='store_true')
     p.add_argument('--sig-date')
@@ -171,6 +173,8 @@ def main():
             argv.append('--skip-gate')
         if args.sig_date:
             argv.extend(['--sig-date', args.sig_date])
+        if args.signal and args.signal != 'auto':
+            argv.extend(['--signal', args.signal])
         if args.no_execute:
             argv.append('--recap')
         rc = s1_live.main(argv) or rc

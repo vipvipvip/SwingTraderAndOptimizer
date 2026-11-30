@@ -14,6 +14,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+import cmo_core  # noqa: E402
 import cmo_universe  # noqa: E402
 import config  # noqa: E402
 import db as db_module  # noqa: E402
@@ -23,6 +24,10 @@ import runner  # noqa: E402
 NY = ZoneInfo('America/New_York')
 ETF_MODE = 'etf'
 STOCK_MODE = 'stock'
+SIGNAL_AUTO = 'auto'
+SIGNAL_CURRENT = 'current'
+SIGNAL_EMA_CMO_MACD = 'ema_cmo_macd'
+SIGNAL_CHOICES = (SIGNAL_AUTO, SIGNAL_CURRENT, SIGNAL_EMA_CMO_MACD)
 TAGS = {'etf': 'S1-ETF', 'stock': 'S1-STOCK'}
 COST = 0.0005
 REBALANCE_BAND_PCT = 20.0
@@ -151,6 +156,32 @@ def _signals(d, w, sig_date):
                 held[s] = False
     active = {s for s in d.columns if held[s]}
     return active
+
+
+def _signals_ema_cmo_macd(d):
+    active = set()
+    for symbol in d.columns:
+        closes = d[symbol].dropna()
+        if len(closes) < cmo_core.WARMUP_BARS + 1:
+            continue
+        ind = cmo_core.indicators({'close': closes.to_numpy(dtype=float)},
+                                  ma_type='wma')
+        arr = cmo_core.build_signal_arrays(ind, mode=SIGNAL_EMA_CMO_MACD)
+        held = False
+        for i in range(len(closes)):
+            if not held and bool(arr['buy'][i]):
+                held = True
+            elif held and bool(arr['sell'][i]):
+                held = False
+        if held:
+            active.add(symbol)
+    return active
+
+
+def _resolve_signal(mode, choice):
+    if choice == SIGNAL_AUTO:
+        return SIGNAL_EMA_CMO_MACD
+    return choice
 
 
 def _ensure_tables(conn):
@@ -293,7 +324,9 @@ def _handover(mode, conn, executed_at, dry_run, no_slack, lines):
                                 'handover', lines, dry_run, entry_price=entry)
         ok = ok and result
         sold += int(result)
+    pos = executor._get_alpaca_positions() if not dry_run else {}
     lines.append(f'  handover complete: {sold} position(s) sold, no buys')
+    lines.append(','.join(sorted(pos.keys())))
     return ok
 
 
@@ -341,7 +374,9 @@ def _run(args):
             return 0
         all_ok = True
         d, w = _load_history(conn, mode, pool, sig_date)
-        targets = _signals(d, w, sig_date)
+        signal = _resolve_signal(mode, getattr(args, 'signal', SIGNAL_AUTO))
+        targets = (_signals(d, w, sig_date) if signal == SIGNAL_CURRENT
+                   else _signals_ema_cmo_macd(d))
         if not dry_run:
             executor._cancel_all_open_orders()
         positions = executor._get_alpaca_positions()
@@ -351,8 +386,8 @@ def _run(args):
         sim_positions = {s: dict(p) for s, p in positions.items()} if dry_run else None
         exits = set(positions) - targets
         lines.append(f'sig={sig_date} equity=${equity:,.0f} cash=${cash:,.0f} '
-                     f'pool={len(pool)} held={len(positions)} targets={len(targets)} '
-                     f'exits={len(exits)}')
+                     f'pool={len(pool)} signal={signal} held={len(positions)} '
+                     f'targets={len(targets)} exits={len(exits)}')
         executed_at = _now()
         sell_lines = []
         buy_lines = []
@@ -427,8 +462,12 @@ def _run(args):
             all_ok = all_ok and ok
             if ok:
                 cash_left -= qty * price * (1 + COST)
+                if dry_run:
+                    sim_positions[s] = {'qty': _qty(sim_positions.get(s, {})) + qty,
+                                        'avg_entry_price': price}
         lines.extend(sell_lines)
         lines.extend(buy_lines)
+        lines.append(','.join(sorted(positions.keys())))
         summary = f'{mode.upper()} sig={sig_date} | ' + ' | '.join(lines)
         if not all_ok:
             summary = f'PARTIAL/FAILED orders | {summary}'
@@ -477,6 +516,8 @@ def _recap(mode, send_slack=True):
             lines.append(f'  BUY {int(qty)} {symbol} @ ${float(price):.2f} [{reason}]')
         if len(trades) > 40:
             lines.append(f'  ... {len(trades) - 40} more')
+        positions = executor._get_alpaca_positions()
+        lines.append(','.join(sorted(positions.keys())))
         summary = f'{mode.upper()} RECAP | ' + ' | '.join(lines)
         print(f'[S1-LIVE] {summary}', flush=True)
         if send_slack:
@@ -492,6 +533,8 @@ def _recap(mode, send_slack=True):
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument('--mode', choices=[ETF_MODE, STOCK_MODE], required=True)
+    p.add_argument('--signal', choices=SIGNAL_CHOICES, default=SIGNAL_AUTO,
+                   help='auto: both legs=ema_cmo_macd')
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--no-slack', action='store_true')
     p.add_argument('--handover', action='store_true')

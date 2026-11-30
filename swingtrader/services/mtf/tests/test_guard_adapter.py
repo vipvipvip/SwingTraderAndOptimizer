@@ -38,6 +38,7 @@ class TestGuardAdapter(unittest.TestCase):
     def _patches(self, positions, accounts, guard_state, modes=('etf',)):
         return [
             patch.object(executor, '_wait_for_network'),
+            patch.object(executor, '_wait_for_market_open', return_value=True),
             patch.object(executor, '_set_alpaca_keys'),
             patch.object(executor.config, 'GUARD_ENABLED', True),
             patch.object(executor.config, 'GUARD_MODES', modes),
@@ -192,8 +193,9 @@ class TestS1OrderFailureHandling(unittest.TestCase):
 
 class TestS1HandoverOnce(unittest.TestCase):
     def _args(self, **over):
-        values = dict(mode='etf', dry_run=False, handover=False, skip_gate=True,
-                      sig_date=date(2026, 11, 23), no_slack=True, recap=False)
+        values = dict(mode='etf', signal='auto', dry_run=False, handover=False,
+                      skip_gate=True, sig_date=date(2026, 11, 23), no_slack=True,
+                      recap=False)
         values.update(over)
         return argparse.Namespace(**values)
 
@@ -230,6 +232,7 @@ class TestS1HandoverOnce(unittest.TestCase):
                          side_effect=lambda *a, **k: executed.append(a) or True),
             patch.object(s1_live, '_send_slack'),
             patch.object(s1_live, '_record_run'),
+            patch.object(s1_live, '_signals_ema_cmo_macd', return_value={'AAA'}),
         ]
         entered = [p.start() for p in patches]
         try:
@@ -276,6 +279,18 @@ class TestS1HandoverOnce(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(main.call_args.args[0],
                          ['--mode', 'stock', '--handover'])
+
+
+class TestS1SignalSelection(unittest.TestCase):
+    def test_auto_uses_ema_cmo_macd_on_both_legs(self):
+        for mode in ('stock', 'etf'):
+            self.assertEqual(s1_live._resolve_signal(mode, 'auto'),
+                             s1_live.SIGNAL_EMA_CMO_MACD)
+
+    def test_current_keeps_legacy_signal_on_both_legs(self):
+        for mode in ('stock', 'etf'):
+            self.assertEqual(s1_live._resolve_signal(mode, 'current'),
+                             s1_live.SIGNAL_CURRENT)
 
 
 if __name__ == '__main__':

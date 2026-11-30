@@ -12,8 +12,8 @@ Concerns are decoupled; each area owns its detail in `common/docs/`. **Start a t
 |---|---|
 | Any code / live-service change | `OPERATING_RULES.md` (all rules) + `services_doc/README.md` (live timers/services) |
 | CoreEW code/backtests (P20w live) | `coreew_family.md` (full narrative/history/decisions) + `OPERATING_RULES.md` CoreEW bullets |
-| MTF ETFs (S1 daily-entry / settled-weekly-exit) | `OPERATING_RULES.md` S1/MTF bullets |
-| MTF stocks (S1 daily-entry / settled-weekly-exit) | `OPERATING_RULES.md` S1/MTF bullets |
+| MTF ETFs (S1 daily-entry / daily-exit since 2026-11-29) | `OPERATING_RULES.md` S1/MTF bullets |
+| MTF stocks (S1 daily-entry / daily-exit since 2026-11-29) | `OPERATING_RULES.md` S1/MTF bullets |
 | Scanner / Explorer / dashboard | `OPERATING_RULES.md` Scanner files + `scanner/` code |
 | Daily Signal | `OPERATING_RULES.md` Daily-Signal bullets + `BUY_SELL_TRIGGERS.md` §3 |
 | Commercialization | `HANDOFF_commercialization.md` + `commercial/` |
@@ -33,7 +33,7 @@ Concerns are decoupled; each area owns its detail in `common/docs/`. **Start a t
 
 ## Critical context
 - Laravel on port 9000; Explorer `http://localhost:9000/scanner/explorer` (data `/scanner/explorer-data?mode=stock|etf`); clear `swingtrader/backend/storage/framework/{cache,views}/` after blade changes (NOT `scanner/backend/`).
-- **Live:** P20w `trades:execute-leg-ema --span=20` (systemd Mon–Fri 10:05 ET, Slack `[CoreEW-LegEMA]`); S1 daily-entry / settled-weekly-exit on both paper legs 10:25 ET via existing timer entrypoints (`s1_live.py`; Slack `[S1-ETF]` / `[S1-STOCK]`) — ETF handover was one-time and is complete (2026-11-20→11-24); auto-handover removed 2026-11-24, stock account expected flat; no auto-handover on either leg, explicit `--handover` only;
+- **Live:** P20w `trades:execute-leg-ema --span=20` (systemd Mon–Fri 10:05 ET, Slack `[CoreEW-LegEMA]`); S1 both paper legs 10:25 ET via existing timer entrypoints (`s1_live.py`; Slack `[S1-ETF]` / `[S1-STOCK]`) — both legs use daily EMA10/20 + CMO20>0 + MACD Diff>0 entry / daily EMA cross-down exit (owner-directed 2026-11-29); ETF handover was one-time and is complete (2026-11-20→11-24); auto-handover removed 2026-11-24, no auto-handover on either leg, explicit `--handover` only;
  Daily Signal 5 PM (Slack only, no orders); Trigger Levels report 10:00 + 17:05 (Slack only, `trigger_levels.py`). **Retired:** MTF emasma ETF and MTF-stock/CMO Bounce40 (replaced by S1 2026-11-20), EG100 (09-28), variant S (09-27), EMAC/MTCS, PPO.
 - **Accounts (all Alpaca paper):** CoreEW #PA3GKZYLVO68; S1 stocks (formerly MTF/CMO stocks) #PA368CPXNS13; S1 ETFs #PA3U8GZ96PEN; live Slack = acts on each weekly action / daily recap.
 - Engines, indexes, keys, fill details, known edges: → `OPERATING_RULES.md`.

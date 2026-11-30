@@ -595,6 +595,8 @@ def main():
     p.add_argument('--assume-flat', action='store_true')
     p.add_argument('--skip-gate', action='store_true')
     p.add_argument('--sig-date', help='override settled signal date (YYYY-MM-DD)')
+    p.add_argument('--signal', choices=('auto', 'current', 'ema_cmo_macd'),
+                   default='auto', help='auto: both legs=ema_cmo_macd')
     args = p.parse_args()
 
     import s1_live
@@ -610,6 +612,8 @@ def main():
         argv.append('--skip-gate')
     if args.sig_date:
         argv.extend(['--sig-date', args.sig_date])
+    if args.signal and args.signal != 'auto':
+        argv.extend(['--signal', args.signal])
     return s1_live.main(argv)
 
 
