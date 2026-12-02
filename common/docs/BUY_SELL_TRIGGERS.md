@@ -14,8 +14,8 @@ trim-before-top-up** on every run.
 | Strategy | Decision cadence | Places orders? | Buy trigger | Sell trigger |
 |---|---|---|---|---|
 | **CoreEW P20w** ("LegEMA") | Once/week — Mon–Fri 10:05 ET timer, acts on a **new settled week** only (midweek runs are a DB-claimed NO-OP) | ✅ Yes (Alpaca `#PA3GKZYLVO68`) | A leg's own settled **weekly** close is **above** its own EMA(20) → held LONG. The ON legs are equal-weighted to `equity ÷ #ON`; underweight ON legs are topped up | That leg's weekly close crosses **below** its EMA(20) → sold to cash; plus the weekly **equal-weight rebalance** of the ON legs (over-weights trimmed). Trim-before-top-up; all three OFF → whole book cash |
-| **S1 — stocks** | Once/day, 10:25 ET — last settled **daily** entry; settled weekly risk exit | ✅ Yes (Alpaca `#PA368CPXNS13`) | Daily EMA(10) crosses up EMA(20) on the last settled daily bar → symbol joins the active target set. All active names are equal-weighted; new/underweight names bought after sells | Settled weekly EMA(10) crosses down EMA(20) → full inactive/exit; names outside the active set are sold first; >20%/$500 overweight trims on every run |
-| **S1 — ETFs** | Once/day, 10:25 ET — last settled **daily** entry; settled weekly risk exit | ✅ Yes (Alpaca `#PA3U8GZ96PEN`) | Same S1 rules over all 28 enabled ETFs; one-time handover completed 2026-11-20→11-24, now explicit `--handover` only | Same S1 weekly cross-down exit plus outside-target sells and overweight trims |
+| **S1 — stocks** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA368CPXNS13`) | First settled daily bar where EMA10>EMA20 **and** CMO20>0 **and** MACD Diff>0 all align → symbol joins the active target set. All active names equal-weighted; new/underweight names bought after sells | Daily EMA10 crosses below EMA20 → outside target/exit; names outside the active set sold first; >20%/$500 overweight trims on every run |
+| **S1 — ETFs** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA3U8GZ96PEN`) | Same S1 state rule over all 28 enabled ETFs; one-time handover completed 2026-11-20→11-24, now explicit `--handover` only | Same daily EMA10 cross-down exit plus outside-target sells and overweight trims |
 | **Daily Signal** | Once/day, 17:00 ET | ❌ No — Slack alert only | **Both** of weekly + daily EMA(10)>SMA(40) crosses are done (see §3) | N/A — never holds a position |
 
 ---
@@ -120,12 +120,16 @@ Two 10:25 ET timers place orders: `swingtrader-cmo-bounce.timer` (stock entrypoi
 
 **S1 signal (settled bars only):**
 
-- **Daily entry:** EMA(10) crosses up EMA(20) on the last settled daily bar (`date < today`);
-  the symbol becomes active and stays in the target set until a settled weekly exit.
-- **Weekly exit:** weekly EMA(10) crosses down EMA(20) on a bar with `bar_date + 7 <= sig_date`.
-  That is the only exit signal; there is no separate recent-down/cross-down carry state.
+- **Daily entry:** first settled daily bar (`date < today`) where EMA10 > EMA20 **and**
+  CMO20 > 0 **and** MACD Diff > 0 all align; the symbol joins the target set.
+- **Daily exit:** EMA10 crosses below EMA20 only. MACD/CMO turning negative while EMA10
+  stays above EMA20 is a no-op (TOS-verified on TSN 2026: sells 3/06, 5/28, 8/10; the
+  7/31 CMO and 11/30 MACD negatives did **not** trigger a TOS sell).
 - **EMA:** `ewm(span=N, adjust=False, min_periods=N)`; long/flat only; cost 0.05%/side.
+  MACD = 10/20/40 weighted (`Diff = Val − Avg`); CMO period 20.
 - **Targets:** all active names on `sig_date`, equal-weighted to `equity ÷ #targets`.
+- **Rollback:** `--signal current` restores the legacy daily EMA cross-up entry / settled
+  weekly EMA cross-down exit (`bar_date + 7 <= sig_date`).
 
 **Sizing and execution:** sell-first — exit outside-target names and trim >20%/$500 overweight
 positions, refresh cash/positions, then buy new/underweight targets with a 0.995 cash cap. Dry-run

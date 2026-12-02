@@ -330,12 +330,14 @@ def build_signal_arrays(ind: dict, window: int = WINDOW, mode: str = 'armed',
     ema_bear = np.isfinite(ema10) & np.isfinite(sma20) & (ema10 < sma20)
 
     if mode == 'ema_cmo_macd':
-        # Research/rollback: all conditions must align on the EMA10/20 cross-up bar.
+        # Research/rollback: entry on the EMA10/20 cross-up bar; exit on EMA cross-down.
         buy_raw = valid & _cross_up_event(ema10, bb_mid) & np.isfinite(cmo) & (cmo > 0) & macd_bull
         sell_all = valid & _cross_down_event(ema10, bb_mid)
     elif mode == 'ema_cmo_macd_state':
         # Live/TOS-matched: enter on the first day all three states align.
-        # Sell: daily EMA10 crosses below EMA20 only; CMO/MACD negative are no-op.
+        # Sell only on daily EMA10 cross-down EMA20; MACD/CMO negatives are a no-op
+        # (TOS-verified on TSN 2026: sells 3/06, 5/28, 8/10; 7/31 CMO and 11/30 MACD
+        # negatives did NOT trigger — they are near-zero noise while EMA stays up).
         buy_raw = (valid & np.isfinite(ema10) & np.isfinite(bb_mid)
                    & (ema10 > bb_mid) & np.isfinite(cmo) & (cmo > 0) & macd_bull)
         sell_all = valid & _cross_down_event(ema10, bb_mid)
