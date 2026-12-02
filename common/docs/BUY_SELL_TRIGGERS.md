@@ -1,7 +1,9 @@
 # Buy/Sell Triggers — Current Live Strategies
 
-**As of:** 2026-11-20 (S1 full replace LIVE on both paper legs; MTF emasma ETF and
-MTF-stock/CMO Bounce40 retired; CoreEW **P20w** live since 2026-09-28, replacing CoreEG100).
+**As of:** 2026-12-02 (S1 sell rule locked to daily EMA10 cross-down EMA20, TOS-verified on
+TSN; a combined MACD/CMO exit was tried and rejected. S1 full replace LIVE on both paper legs
+since 2026-11-20; MTF emasma ETF and MTF-stock/CMO Bounce40 retired; CoreEW **P20w** live since
+2026-09-28, replacing CoreEG100).
 Source of truth is always `AGENTS.md` (repo root) + the code cited below — this doc is a
 readable explanation of the same logic, not a separate spec. If it ever disagrees with AGENTS.md
 or the code, the code wins.
@@ -120,11 +122,13 @@ Two 10:25 ET timers place orders: `swingtrader-cmo-bounce.timer` (stock entrypoi
 
 **S1 signal (settled bars only):**
 
-- **Daily entry:** first settled daily bar (`date < today`) where EMA10 > EMA20 **and**
-  CMO20 > 0 **and** MACD Diff > 0 all align; the symbol joins the target set.
-- **Daily exit:** EMA10 crosses below EMA20 only. MACD/CMO turning negative while EMA10
-  stays above EMA20 is a no-op (TOS-verified on TSN 2026: sells 3/06, 5/28, 8/10; the
-  7/31 CMO and 11/30 MACD negatives did **not** trigger a TOS sell).
+- **Daily entry (state, not same-bar cross):** first settled daily bar (`date < today`) where
+  EMA10 > EMA20 **and** CMO20 > 0 **and** MACD Diff > 0 all align; the EMA10 cross may have
+  happened on an earlier bar. The symbol then joins the target set.
+- **Daily exit (only sell):** EMA10 crosses below EMA20. MACD/CMO turning negative while
+  EMA10 stays above EMA20 is a no-op; there is **no** weekly exit in live S1 (TOS-verified on
+  TSN 2026: sells 3/06, 5/28, 8/10; the 7/31 CMO and 11/30 MACD negatives did **not** trigger
+  a TOS sell). This is the live rule for **both** legs (`--signal auto` → `ema_cmo_macd_state`).
 - **EMA:** `ewm(span=N, adjust=False, min_periods=N)`; long/flat only; cost 0.05%/side.
   MACD = 10/20/40 weighted (`Diff = Val − Avg`); CMO period 20.
 - **Targets:** all active names on `sig_date`, equal-weighted to `equity ÷ #targets`.
