@@ -272,6 +272,25 @@ class TestS1HandoverOnce(unittest.TestCase):
         handover.assert_called_once()
         pool.assert_not_called()
 
+    def test_handover_message_ends_with_sold_tickers(self):
+        positions = {
+            'BBB': {'qty': '10', 'current_price': '50',
+                    'avg_entry_price': '52'},
+            'AAA': {'qty': '50', 'current_price': '100',
+                    'avg_entry_price': '95'},
+        }
+        lines = []
+        executed = []
+        with patch.object(executor, '_cancel_all_open_orders'), \
+             patch.object(executor, '_get_alpaca_positions',
+                          side_effect=[positions, {}]), \
+             patch.object(s1_live, '_execute_order',
+                          side_effect=lambda *a, **k: executed.append(a[2]) or True):
+            ok = s1_live._handover('stock', _FakeConn(), None, False, True, lines)
+        self.assertTrue(ok)
+        self.assertEqual(executed, ['AAA', 'BBB'])
+        self.assertEqual(lines[-1], 'AAA,BBB')
+
     def test_stock_entrypoint_forwards_explicit_handover(self):
         with patch.object(sys, 'argv', ['cmo_live.py', '--handover']), \
              patch.object(s1_live, 'main', return_value=0) as main:

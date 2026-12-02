@@ -324,6 +324,7 @@ def _handover(mode, conn, executed_at, dry_run, no_slack, lines):
         return True
     ok = True
     sold = 0
+    sold_symbols = []
     for symbol in sorted(positions):
         qty = abs(int(float(positions[symbol].get('qty', 0))))
         if qty < 1:
@@ -334,9 +335,14 @@ def _handover(mode, conn, executed_at, dry_run, no_slack, lines):
                                 'handover', lines, dry_run, entry_price=entry)
         ok = ok and result
         sold += int(result)
+        if result:
+            sold_symbols.append(symbol)
     pos = executor._get_alpaca_positions() if not dry_run else {}
     lines.append(f'  handover complete: {sold} position(s) sold, no buys')
-    lines.append(','.join(sorted(pos.keys())))
+    if pos:
+        lines.append(f'  still open: {",".join(sorted(pos.keys()))}')
+    if sold_symbols:
+        lines.append(','.join(sold_symbols))
     return ok
 
 
