@@ -161,7 +161,19 @@ def _signals(d, w, sig_date):
 
 
 def _signals_by_mode(d, mode):
+    """Return (targets, late) for the latest settled bar.
+
+    `targets` is the set currently held by the signal (buy->sell replay).
+    `late` marks symbols whose current up-leg has rolled over from its own
+    peak, i.e. opening a position right now would be at the tail end.  It
+    includes names the *signal* already holds, because the account may be flat
+    and catching up (go-live / restart); the caller uses the account's
+    held_qty==0 to decide that it is a new entry.  Callers use `late` only to
+    skip *opening* new positions; held names, exits and rebalance-adds are
+    unaffected.
+    """
     active = set()
+    late = set()
     for symbol in d.columns:
         closes = d[symbol].dropna()
         if len(closes) < cmo_core.WARMUP_BARS + 1:
@@ -177,7 +189,9 @@ def _signals_by_mode(d, mode):
                 held = False
         if held:
             active.add(symbol)
-    return active
+        if bool(arr['late'][-1]):
+            late.add(symbol)
+    return active, late
 
 
 def _signals_ema_cmo_macd(d):
@@ -186,6 +200,15 @@ def _signals_ema_cmo_macd(d):
 
 def _signals_ema_cmo_macd_state(d):
     return _signals_by_mode(d, SIGNAL_EMA_CMO_MACD_STATE)
+
+
+def _entry_gate_enabled(mode, choice):
+    """Resolve --entry-late: 'off' | 'stock' (default) | 'both'."""
+    if choice == 'both':
+        return True
+    if choice == 'off':
+        return False
+    return mode == STOCK_MODE
 
 
 def _resolve_signal(mode, choice):
@@ -391,12 +414,15 @@ def _run(args):
         all_ok = True
         d, w = _load_history(conn, mode, pool, sig_date)
         signal = _resolve_signal(mode, getattr(args, 'signal', SIGNAL_AUTO))
+        late = set()
         if signal == SIGNAL_CURRENT:
             targets = _signals(d, w, sig_date)
         elif signal == SIGNAL_EMA_CMO_MACD:
-            targets = _signals_ema_cmo_macd(d)
+            targets, late = _signals_ema_cmo_macd(d)
         else:
-            targets = _signals_ema_cmo_macd_state(d)
+            targets, late = _signals_ema_cmo_macd_state(d)
+        apply_entry_gate = _entry_gate_enabled(
+            mode, getattr(args, 'entry_late', 'stock'))
         if not dry_run:
             executor._cancel_all_open_orders()
         positions = executor._get_alpaca_positions()
@@ -448,6 +474,7 @@ def _run(args):
             cash = float(account.get('cash', 0))
             positions = executor._get_alpaca_positions()
         buy_plan = []
+        gated = []
         for s in sorted(targets):
             price = _price(s, positions)
             if not price or not each:
@@ -460,11 +487,16 @@ def _run(args):
             delta = each - value
             if delta <= 0:
                 continue
+            if apply_entry_gate and not held_qty and s in late:
+                gated.append(s)
+                continue
             qty = int(delta / (price * (1 + COST)))
             if qty * price < MIN_TRADE_NOTIONAL:
                 continue
             reason = 'rebalance-add' if held_qty else 'daily-entry'
             buy_plan.append([s, qty, price, reason])
+        if gated:
+            lines.append('tail-end skipped new entries: ' + ','.join(sorted(gated)))
         needed = sum(qty * price * (1 + COST) for _, qty, price, _ in buy_plan)
         if needed > cash and needed > 0:
             scale = max(cash * 0.995 / needed, 0.0)
@@ -555,6 +587,10 @@ def main(argv=None):
     p.add_argument('--mode', choices=[ETF_MODE, STOCK_MODE], required=True)
     p.add_argument('--signal', choices=SIGNAL_CHOICES, default=SIGNAL_AUTO,
                    help='auto: both legs=ema_cmo_macd_state')
+    p.add_argument('--entry-late', choices=('off', 'stock', 'both'), default='stock',
+                   help='tail-end new-entry gate: off | stock (default) | both. '
+                        'Skips opening a new position when the up-leg has rolled '
+                        'over from its own peak; exits and rebalance-adds unchanged')
     p.add_argument('--dry-run', action='store_true')
     p.add_argument('--no-slack', action='store_true')
     p.add_argument('--handover', action='store_true')

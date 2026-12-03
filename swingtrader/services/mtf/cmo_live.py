@@ -598,6 +598,8 @@ def main():
     p.add_argument('--signal', choices=('auto', 'current', 'ema_cmo_macd',
                                         'ema_cmo_macd_state'),
                    default='auto', help='auto: both legs=ema_cmo_macd_state')
+    p.add_argument('--entry-late', choices=('off', 'stock', 'both'),
+                   help='tail-end new-entry gate (default: s1_live default stock)')
     args = p.parse_args()
 
     import s1_live
@@ -615,6 +617,8 @@ def main():
         argv.extend(['--sig-date', args.sig_date])
     if args.signal and args.signal != 'auto':
         argv.extend(['--signal', args.signal])
+    if args.entry_late:
+        argv.extend(['--entry-late', args.entry_late])
     return s1_live.main(argv)
 
 

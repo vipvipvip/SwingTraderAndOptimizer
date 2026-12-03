@@ -287,8 +287,70 @@ def _once_all(conds, valid: np.ndarray, window: int = 0) -> np.ndarray:
     return out
 
 
+ENTRY_LATE_DEFAULTS = {
+    'min_age': 5,
+    'fade': 0.6,
+    'spread_floor': 0.02,
+    'cmo_floor': 20.0,
+    'use_cmo': True,
+}
+
+
+def entry_late(ema10, ema20, cmo, buy, sell, min_age=5, fade=0.6,
+               spread_floor=0.02, cmo_floor=20.0, use_cmo=True):
+    """Flag NEW entries taken at the tail end of an up-leg (diagnostic only).
+
+    A leg runs from the first bar the state aligns (``buy`` true while flat)
+    until ``sell`` fires.  Within that leg we track the running peak of two
+    thrust measures -- the EMA10/EMA20 spread and CMO -- and mark a bar
+    ``late`` once the leg has developed (``age >= min_age``, peak spread >=
+    ``spread_floor``, peak CMO >= ``cmo_floor``) and either series has fallen
+    to ``<= fade`` of its in-leg peak (with spread still > 0, i.e. the trend
+    has not yet flipped).
+
+    The peak is each ticker's own, so the test is dynamic per name rather than
+    a fixed day count or distance-from-EMA threshold.  This never modifies
+    ``buy``/``sell``; callers use it only to skip *opening* a new position.
+    """
+    n = len(ema10)
+    late = np.zeros(n, dtype=bool)
+    in_leg = False
+    seg_start = 0
+    peak_s = -np.inf
+    peak_c = -np.inf
+    for i in range(n):
+        if not in_leg:
+            if buy[i]:
+                in_leg = True
+                seg_start = i
+                s0 = ((ema10[i] - ema20[i]) / ema20[i]
+                      if np.isfinite(ema10[i]) and np.isfinite(ema20[i]) and ema20[i] else np.nan)
+                peak_s = s0 if np.isfinite(s0) else -np.inf
+                peak_c = cmo[i] if np.isfinite(cmo[i]) else -np.inf
+            continue
+        s = ((ema10[i] - ema20[i]) / ema20[i]
+             if np.isfinite(ema10[i]) and np.isfinite(ema20[i]) and ema20[i] else np.nan)
+        if np.isfinite(s) and s > peak_s:
+            peak_s = s
+        if np.isfinite(cmo[i]) and cmo[i] > peak_c:
+            peak_c = cmo[i]
+        if (i - seg_start) >= min_age:
+            rolled = False
+            if (np.isfinite(peak_s) and peak_s >= spread_floor
+                    and np.isfinite(s) and s > 0 and s <= fade * peak_s):
+                rolled = True
+            if (use_cmo and np.isfinite(peak_c) and peak_c >= cmo_floor
+                    and np.isfinite(cmo[i]) and cmo[i] <= fade * peak_c):
+                rolled = True
+            if rolled:
+                late[i] = True
+        if sell[i]:
+            in_leg = False
+    return late
+
+
 def build_signal_arrays(ind: dict, window: int = WINDOW, mode: str = 'armed',
-                        sell_mode: str = 'mirror') -> dict:
+                        sell_mode: str = 'mirror', entry_gate=None) -> dict:
     """Precompute buy/sell arrays for one ticker. Live and backtest both use this.
 
     Returns a dict of arrays aligned to `ind`:
@@ -375,9 +437,15 @@ def build_signal_arrays(ind: dict, window: int = WINDOW, mode: str = 'armed',
         sell_all = (valid & (_rolling_any(cmo_down, window) | _rolling_any(bb_down, window)
                              | _rolling_any(macd_bear, window) | _rolling_any(ema_bear, window)))
 
+    gate_cfg = dict(ENTRY_LATE_DEFAULTS)
+    if isinstance(entry_gate, dict):
+        gate_cfg.update(entry_gate)
+    late = entry_late(ema10, bb_mid, cmo, buy_raw, sell_all, **gate_cfg)
+
     return {
         'buy': buy_raw,
         'sell': sell_all,
+        'late': late,
         'valid': valid,
         'last_cmo_up': last_cmo_up,
         'last_bb_up': last_bb_up,

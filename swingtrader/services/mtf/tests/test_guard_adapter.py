@@ -195,7 +195,7 @@ class TestS1HandoverOnce(unittest.TestCase):
     def _args(self, **over):
         values = dict(mode='etf', signal='auto', dry_run=False, handover=False,
                       skip_gate=True, sig_date=date(2026, 11, 23), no_slack=True,
-                      recap=False)
+                      recap=False, entry_late='stock')
         values.update(over)
         return argparse.Namespace(**values)
 
@@ -232,7 +232,8 @@ class TestS1HandoverOnce(unittest.TestCase):
                          side_effect=lambda *a, **k: executed.append(a) or True),
             patch.object(s1_live, '_send_slack'),
             patch.object(s1_live, '_record_run'),
-            patch.object(s1_live, '_signals_ema_cmo_macd_state', return_value={'AAA'}),
+            patch.object(s1_live, '_signals_ema_cmo_macd_state',
+                         return_value=({'AAA'}, set())),
         ]
         entered = [p.start() for p in patches]
         try:
@@ -298,6 +299,70 @@ class TestS1HandoverOnce(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(main.call_args.args[0],
                          ['--mode', 'stock', '--handover'])
+
+
+class TestS1EntryLateGate(unittest.TestCase):
+    def _run(self, mode, targets, late, positions=None, entry_late='stock'):
+        positions = positions or {}
+        cash = 10000 - sum(int(p['qty']) * 100 for p in positions.values())
+        account = {'equity': '10000', 'cash': str(cash)}
+        executed = []
+        args = argparse.Namespace(
+            mode=mode, signal='auto', dry_run=False, handover=False,
+            skip_gate=True, sig_date=date(2026, 11, 23), no_slack=True,
+            recap=False, entry_late=entry_late)
+        patches = [
+            patch.object(s1_live.db_module, 'get_conn', return_value=_FakeConn()),
+            patch.object(s1_live, '_ensure_tables'),
+            patch.object(executor, '_set_alpaca_keys'),
+            patch.object(executor, '_wait_for_network'),
+            patch.object(s1_live, '_market_check', return_value=True),
+            patch.object(s1_live.db_module, 'get_all_tickers',
+                         return_value=[(1, 'AAA'), (2, 'BBB')]),
+            patch.object(s1_live.cmo_universe, 'active_universe',
+                         return_value={'symbols': ['AAA', 'BBB'],
+                                       'counts': {}, 'week': None}),
+            patch.object(s1_live, '_claim', return_value=True),
+            patch.object(s1_live, '_load_history', return_value=(None, None)),
+            patch.object(s1_live, '_signals_ema_cmo_macd_state',
+                         return_value=(set(targets), set(late))),
+            patch.object(executor, '_cancel_all_open_orders'),
+            patch.object(executor, '_get_alpaca_positions', return_value=positions),
+            patch.object(executor, '_get_account',
+                         side_effect=[dict(account), dict(account)]),
+            patch.object(s1_live, '_price', return_value=100.0),
+            patch.object(s1_live, '_execute_order',
+                         side_effect=lambda *a, **k: executed.append(a) or True),
+            patch.object(s1_live, '_send_slack'),
+            patch.object(s1_live, '_record_run'),
+        ]
+        for p in patches:
+            p.start()
+        try:
+            rc = s1_live._run(args)
+        finally:
+            for p in reversed(patches):
+                p.stop()
+        self.assertEqual(rc, 0)
+        return executed
+
+    def test_stock_skips_late_new_entry(self):
+        executed = self._run('stock', ('AAA', 'BBB'), {'AAA'})
+        buys = [(a[2], a[6]) for a in executed if a[4] == 'BUY']
+        self.assertEqual(buys, [('BBB', 'daily-entry')])
+
+    def test_etf_default_is_not_gated(self):
+        executed = self._run('etf', ('AAA', 'BBB'), {'AAA'})
+        buys = sorted(a[2] for a in executed if a[4] == 'BUY')
+        self.assertEqual(buys, ['AAA', 'BBB'])
+
+    def test_held_name_is_never_sold_or_gated(self):
+        positions = {'AAA': {'qty': '50', 'current_price': '100',
+                             'avg_entry_price': '95'}}
+        executed = self._run('stock', ('AAA', 'BBB'), {'AAA'}, positions)
+        self.assertEqual([a for a in executed if a[4] == 'SELL'], [])
+        buys = [(a[2], a[6]) for a in executed if a[4] == 'BUY']
+        self.assertEqual(buys, [('BBB', 'daily-entry')])
 
 
 class TestS1SignalSelection(unittest.TestCase):

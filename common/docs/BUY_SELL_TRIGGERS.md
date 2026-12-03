@@ -1,7 +1,8 @@
 # Buy/Sell Triggers — Current Live Strategies
 
-**As of:** 2026-12-02 (S1 sell rule locked to daily EMA10 cross-down EMA20, TOS-verified on
-TSN; a combined MACD/CMO exit was tried and rejected. S1 full replace LIVE on both paper legs
+**As of:** 2026-12-03 (S1 stock leg adds a dynamic tail-end **new-entry** gate — see §2; S1
+sell rule remains daily EMA10 cross-down EMA20, TOS-verified on TSN; a combined MACD/CMO exit
+was tried and rejected. S1 full replace LIVE on both paper legs
 since 2026-11-20; MTF emasma ETF and MTF-stock/CMO Bounce40 retired; CoreEW **P20w** live since
 2026-09-28, replacing CoreEG100).
 Source of truth is always `AGENTS.md` (repo root) + the code cited below — this doc is a
@@ -16,7 +17,7 @@ trim-before-top-up** on every run.
 | Strategy | Decision cadence | Places orders? | Buy trigger | Sell trigger |
 |---|---|---|---|---|
 | **CoreEW P20w** ("LegEMA") | Once/week — Mon–Fri 10:05 ET timer, acts on a **new settled week** only (midweek runs are a DB-claimed NO-OP) | ✅ Yes (Alpaca `#PA3GKZYLVO68`) | A leg's own settled **weekly** close is **above** its own EMA(20) → held LONG. The ON legs are equal-weighted to `equity ÷ #ON`; underweight ON legs are topped up | That leg's weekly close crosses **below** its EMA(20) → sold to cash; plus the weekly **equal-weight rebalance** of the ON legs (over-weights trimmed). Trim-before-top-up; all three OFF → whole book cash |
-| **S1 — stocks** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA368CPXNS13`) | First settled daily bar where EMA10>EMA20 **and** CMO20>0 **and** MACD Diff>0 all align → symbol joins the active target set. All active names equal-weighted; new/underweight names bought after sells | Daily EMA10 crosses below EMA20 → outside target/exit; names outside the active set sold first; >20%/$500 overweight trims on every run |
+| **S1 — stocks** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA368CPXNS13`) | First settled daily bar where EMA10>EMA20 **and** CMO20>0 **and** MACD Diff>0 all align → symbol joins the active target set. All active names equal-weighted; new/underweight names bought after sells. **New entries** also skip the tail end of an up-leg (`entry_late`) | Daily EMA10 crosses below EMA20 → outside target/exit; names outside the active set sold first; >20%/$500 overweight trims on every run |
 | **S1 — ETFs** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA3U8GZ96PEN`) | Same S1 state rule over all 28 enabled ETFs; one-time handover completed 2026-11-20→11-24, now explicit `--handover` only | Same daily EMA10 cross-down exit plus outside-target sells and overweight trims |
 | **Daily Signal** | Once/day, 17:00 ET | ❌ No — Slack alert only | **Both** of weekly + daily EMA(10)>SMA(40) crosses are done (see §3) | N/A — never holds a position |
 
@@ -113,7 +114,8 @@ retired driver, not the live one.**
 
 **Code:** `swingtrader/services/mtf/s1_live.py` is the live runner for both legs;
 `cmo_universe.py` supplies the dynamic stock pool; `executor.py` supplies Alpaca fill/key
-helpers; `backtest_s1_single.py` / `backtest_s1_portfolio.py` are the A/B research scripts.
+helpers; `backtest_s1_single.py` / `backtest_s1_portfolio.py` are the A/B research scripts, and
+`backtest_s1_tailend.py` is the live-faithful PIT A/B for the tail-end new-entry gate.
 Two 10:25 ET timers place orders: `swingtrader-cmo-bounce.timer` (stock entrypoint
 `cmo_live.py` → `s1_live.py --mode stock`) and `swingtrader-mtf-executor.timer` (ETF entrypoint
 `executor_retry.py --mode etf` → `s1_live.py --mode etf`). The 16:45
@@ -129,6 +131,15 @@ Two 10:25 ET timers place orders: `swingtrader-cmo-bounce.timer` (stock entrypoi
   EMA10 stays above EMA20 is a no-op; there is **no** weekly exit in live S1 (TOS-verified on
   TSN 2026: sells 3/06, 5/28, 8/10; the 7/31 CMO and 11/30 MACD negatives did **not** trigger
   a TOS sell). This is the live rule for **both** legs (`--signal auto` → `ema_cmo_macd_state`).
+- **Tail-end new-entry gate (stock leg, since 2026-12-03):** opening a new position is skipped
+  when `cmo_core.entry_late` flags the bar — within the current up-leg the EMA10/EMA20 spread or
+  CMO20 has fallen to `<= 0.6 ×` its in-leg peak (leg ≥5 bars old, peak spread ≥2%, peak CMO ≥20).
+  The peak is each ticker's own, so the test is dynamic per name (not a fixed day count or
+  distance-from-EMA). It affects **new entries only**: exits, currently-held names and
+  rebalance-adds are unchanged; skipped entries leave cash. `--entry-late off|stock|both`,
+  default `stock` (ETF leg ungated). PIT A/B (2016-10→2026-11, renorm): stock +1317% / 29.9% CAGR
+  / −26.97% MDD / 1.28 Sharpe vs baseline +1175% / 28.6% / −28.71% / 1.26;
+  `backtest_s1_tailend.py`.
 - **EMA:** `ewm(span=N, adjust=False, min_periods=N)`; long/flat only; cost 0.05%/side.
   MACD = 10/20/40 weighted (`Diff = Val − Avg`); CMO period 20.
 - **Targets:** all active names on `sig_date`, equal-weighted to `equity ÷ #targets`.

@@ -158,6 +158,8 @@ def main():
     p.add_argument('--no-slack', action='store_true')
     p.add_argument('--skip-gate', action='store_true')
     p.add_argument('--sig-date')
+    p.add_argument('--entry-late', choices=('off', 'stock', 'both'),
+                   help='tail-end new-entry gate (default: s1_live default stock)')
     args = p.parse_args()
 
     import s1_live
@@ -176,6 +178,8 @@ def main():
             argv.extend(['--sig-date', args.sig_date])
         if args.signal and args.signal != 'auto':
             argv.extend(['--signal', args.signal])
+        if args.entry_late:
+            argv.extend(['--entry-late', args.entry_late])
         if args.no_execute:
             argv.append('--recap')
         rc = s1_live.main(argv) or rc

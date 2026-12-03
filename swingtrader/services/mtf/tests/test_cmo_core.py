@@ -227,6 +227,50 @@ class TestChainMode(unittest.TestCase):
         self.assertFalse(arr['sell'][102])       # one-shot
 
 
+class TestEntryLate(unittest.TestCase):
+    def _arr(self, close, **gate):
+        ind = c.indicators({'close': np.asarray(close, dtype=float)}, ma_type='wma')
+        return c.build_signal_arrays(ind, mode='ema_cmo_macd_state', entry_gate=gate)
+
+    def test_late_only_after_thrust_rolls_over(self):
+        close = np.concatenate([
+            np.full(40, 100.0), np.linspace(100.0, 145.0, 45),
+            np.linspace(145.0, 131.0, 25), np.linspace(131.0, 133.0, 25)])
+        arr = self._arr(close)
+        late = arr['late']
+        first_buy = int(np.flatnonzero(arr['buy'])[0])
+        self.assertFalse(late[first_buy])                 # not late at trigger
+        self.assertTrue(late.any())                       # late late in the leg
+        self.assertTrue(late[int(np.flatnonzero(late)[0]):].any())
+        self.assertGreater(int(np.flatnonzero(late)[0]), first_buy + 5)
+
+    def test_does_not_modify_buy_or_sell(self):
+        close = np.concatenate([
+            np.full(40, 100.0), np.linspace(100.0, 145.0, 45),
+            np.linspace(145.0, 131.0, 25)])
+        ind = c.indicators({'close': close}, ma_type='wma')
+        base = c.build_signal_arrays(ind, mode='ema_cmo_macd_state')
+        gated = c.build_signal_arrays(ind, mode='ema_cmo_macd_state',
+                                      entry_gate={'fade': 0.1})
+        np.testing.assert_array_equal(base['buy'], gated['buy'])
+        np.testing.assert_array_equal(base['sell'], gated['sell'])
+
+    def test_leg_resets_after_sell(self):
+        # up, cross down (sell), then fresh up: new leg must not inherit old peak
+        close = np.concatenate([
+            np.full(40, 100.0), np.linspace(100.0, 150.0, 60),
+            np.linspace(150.0, 120.0, 30), np.linspace(120.0, 130.0, 40)])
+        arr = self._arr(close)
+        sells = np.flatnonzero(arr['sell'])
+        self.assertTrue(len(sells) > 0)
+        sell_i = int(sells[0])
+        later_buys = np.flatnonzero(arr['buy'][sell_i:])
+        self.assertTrue(len(later_buys) > 0)
+        fresh = sell_i + int(later_buys[0])
+        self.assertFalse(arr['late'][fresh])              # first bar of new leg
+        self.assertTrue(arr['late'][:sell_i].any())       # old leg was late
+
+
 class TestBook(unittest.TestCase):
     @staticmethod
     def _sig(buy=False, sell=False, days_cmo=1, diff=0.5, gap=1.0):
