@@ -138,6 +138,8 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, **gate):
     eq_curve, expo_curve = [], []
     last_px = {}
     ntr = blocked = 0
+    basis = defaultdict(float)
+    wins = closed = 0
     G = len(gdates)
     for gi, dt in enumerate(gdates):
         inv = 0.0
@@ -174,7 +176,15 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, **gate):
             px = s.open[j]
             if not np.isfinite(px) or px <= 0:
                 continue
-            cash += shares[sym] * px * (1 - COST)
+            q = shares[sym]
+            proceeds = q * px * (1 - COST)
+            pnl = proceeds - basis.get(sym, 0.0)
+            if q > 0:
+                closed += 1
+                if pnl > 0:
+                    wins += 1
+            cash += proceeds
+            basis[sym] = 0.0
             ntr += 1
             del shares[sym]
 
@@ -214,8 +224,10 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, **gate):
                 if drift > BAND:
                     trim = int((value - each) / pxn)
                     if trim > 0 and trim * pxn >= MIN_NOTIONAL:
+                        sh_before = shares[sym]
                         cash += trim * pxn * (1 - COST)
                         shares[sym] -= trim
+                        basis[sym] -= basis[sym] * (trim / sh_before) if sh_before else 0.0
                         ntr += 1
                         value = shares[sym] * pxn
                 elif abs(drift) < BAND:
@@ -239,28 +251,37 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, **gate):
                 continue
             cash -= cost
             shares[sym] += qty
+            basis[sym] += cost
             ntr += 1
 
-    return eq_curve, expo_curve, ntr, blocked
+    return eq_curve, expo_curve, ntr, blocked, dict(wins=wins, closed=closed)
 
 
-def metrics(eq, gdates, exposure, trades):
+def metrics(eq, gdates, exposure, trades, stats=None):
     eq = np.asarray(eq)
     r = np.diff(eq) / eq[:-1]
     years = max((gdates[-1] - gdates[0]).days / 365.25, 1e-9)
     peak = np.maximum.accumulate(eq)
     sd = r.std(ddof=0) if len(r) else 0.0
-    return dict(total=eq[-1] / eq[0] - 1,
-                cagr=(eq[-1] / eq[0]) ** (1 / years) - 1,
-                mdd=float((eq / peak - 1).min()),
-                sharpe=float(r.mean() / sd * np.sqrt(252)) if sd > 0 else 0.0,
-                expo=float(np.mean(exposure)), trades=trades)
+    out = dict(total=eq[-1] / eq[0] - 1,
+               cagr=(eq[-1] / eq[0]) ** (1 / years) - 1,
+               mdd=float((eq / peak - 1).min()),
+               sharpe=float(r.mean() / sd * np.sqrt(252)) if sd > 0 else 0.0,
+               expo=float(np.mean(exposure)), trades=trades,
+               end=float(eq[-1]))
+    if stats is not None:
+        out['wins'] = stats['wins']
+        out['closed'] = stats['closed']
+        out['win'] = stats['wins'] / stats['closed'] if stats['closed'] else 0.0
+    return out
 
 
 def fmt(label, m):
     return (f'{label:<24} ret {m["total"]*100:>9.1f}%  cagr {m["cagr"]*100:>5.1f}%  '
             f'mdd {m["mdd"]*100:>7.2f}%  sharpe {m["sharpe"]:>5.2f}  '
-            f'expo {m["expo"]*100:>5.1f}%  trades {m["trades"]:>7,}')
+            f'win {m.get("win",0)*100:>5.1f}% ({m.get("wins",0)}/{m.get("closed",0)})  '
+            f'expo {m["expo"]*100:>5.1f}%  trades {m["trades"]:>7,}  '
+            f'end ${m["end"]:>12,.0f}')
 
 
 def main(argv=None):
@@ -291,13 +312,13 @@ def main(argv=None):
     gate_base['use_cmo'] = not args.no_cmo
     for name, pool, pit_arg in legs:
         print(f'\n===== {name} =====', flush=True)
-        eq, ex, tr, _ = run(S, gdates, pool, False, pit=pit_arg)
-        print(fmt('baseline', metrics(eq, gdates, ex, tr)), flush=True)
+        eq, ex, tr, _, st = run(S, gdates, pool, False, pit=pit_arg)
+        print(fmt('baseline', metrics(eq, gdates, ex, tr, st)), flush=True)
         for fade in (float(x) for x in args.fades.split(',')):
             gate = dict(gate_base, fade=fade)
-            eq, ex, tr, bl = run(S, gdates, pool, True, pit=pit_arg,
-                                 renorm=args.renorm, **gate)
-            m = metrics(eq, gdates, ex, tr)
+            eq, ex, tr, bl, st = run(S, gdates, pool, True, pit=pit_arg,
+                                     renorm=args.renorm, **gate)
+            m = metrics(eq, gdates, ex, tr, st)
             print(fmt(f'gate fade={fade:g} blk={bl}', m), flush=True)
     return 0
 
