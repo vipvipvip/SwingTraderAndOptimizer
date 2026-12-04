@@ -904,6 +904,71 @@ python3 swingtrader/services/mtf/runner.py --action coreew-gate
 | `python3 .claude/skills/etf-monthly-prices/scripts/build_monthly_prices.py ...` | Monthly adjusted-close price CSVs | §16 |
 | `python3 .claude/skills/etf-monthly-table/scripts/build_monthly_table.py ...` | Monthly return tables | §17 |
 | `cd swingtrader/services/scripts && python3 coreew_growth_csv.py` | CoreEW growth CSV (read-only) | §18 |
+| `python3 swingtrader/services/mtf/backtest_s1_replay.py TICKER [--start DATE] [--end DATE] [--no-trades] [--no-bh]` | S1 strategy backtest (single ticker, flexible dates) | §19 |
+
+---
+
+## 19. S1 Strategy Backtest & Analysis
+
+### S1 Replay Backtest
+```bash
+# Full path
+/home/dikesh/data/dev/SwingTraderAndOptimizer/swingtrader/services/mtf/backtest_s1_replay.py
+
+# Default: all data in DB
+python3 swingtrader/services/mtf/backtest_s1_replay.py VTV
+
+# Custom date range
+python3 swingtrader/services/mtf/backtest_s1_replay.py QQQ --start 2020-01-01 --end 2023-12-31
+
+# Start date only (through today)
+python3 swingtrader/services/mtf/backtest_s1_replay.py NVDA --start 2020-01-01
+
+# Suppress detailed trade list
+python3 swingtrader/services/mtf/backtest_s1_replay.py SPY --no-trades
+
+# Suppress B&H comparison
+python3 swingtrader/services/mtf/backtest_s1_replay.py AAPL --no-bh
+
+# Combine flags
+python3 swingtrader/services/mtf/backtest_s1_replay.py TLT --start 2015-01-01 --end 2026-12-03 --no-trades
+```
+
+**Purpose:** Apply the S1 state rule (EMA10 > EMA(20) ∧ CMO(20) > 0 ∧ MACD Diff > 0) to any ticker over a configurable date range. Computes round-trip trades, equity curve, max drawdown, CAGR, and B&H comparison. Useful for:
+- Analyzing single-ticker S1 performance
+- Comparing S1 vs buy-and-hold
+- Testing different date windows
+- Evaluating risk/return trade-offs
+
+**Output:**
+- Trade-by-trade history (entry/exit dates & prices, P&L, return %)
+- Final equity, total return, CAGR, max drawdown
+- B&H benchmark for comparison
+- Summary: "S1 captures X% of B&H return and reduces max DD by Y%"
+
+**Parameters:**
+- `TICKER`: stock/ETF symbol (case-insensitive)
+- `--start YYYY-MM-DD`: start date; defaults to earliest in DB
+- `--end YYYY-MM-DD`: end date; defaults to latest in DB
+- `--no-trades`: omit detailed trade list (shows only summary metrics)
+- `--no-bh`: omit B&H comparison
+
+**Capital & Costs:** $100,000 starting capital, 0% trading costs (clean backtest).
+
+**Example Output:**
+```
+VTV S1-Stock Replay Backtest
+Period: 2016-01-04 to 2026-12-03 (10.91 years, 2746 bars)
+
+Final Equity                       $168,185              $366,109           $197,924
+Total Return                          68.18%              266.11%           +197.92pp
+CAGR                                  4.88%               12.63%             +7.75pp
+Max Drawdown                        -16.53%              -36.88%            -20.35pp
+
+S1 captures 26% of B&H return and reduces max DD by 55%
+```
+
+**Works from:** `swingtrader/services/mtf/` (use relative path `backtest_s1_replay.py` or full path)
 
 ---
 
@@ -928,7 +993,7 @@ python3 swingtrader/services/mtf/runner.py --action coreew-gate
 | Reporting | 3 | CoreEW growth CSV with Alpaca validation |
 | Application Commands | 2 | Slack report triggers (custom regime, CoreEW gate) |
 
-**Total Commands: ~90+**
+**Total Commands: ~91+**
 
 ---
 
@@ -958,4 +1023,4 @@ docker exec swingtrader-db psql -U swingtrader -d swingtrader -c "TRUNCATE table
 
 ---
 
-Last Updated: 2026-11-20 (added §19 Application Commands with Slack report triggers; collected scattered app commands)
+Last Updated: 2026-12-04 (added §19 S1 Strategy Backtest with backtest_s1_replay.py script documentation)
