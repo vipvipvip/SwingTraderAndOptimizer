@@ -4,8 +4,8 @@ Owner's rule (2026-11-16), daily settled bars only:
 
     Buy  1. CMO(20) crosses above 0
          2. MACD Diff > 0            (Val - Avg; 10/20/40, Weighted)
-         3. EMA10 > SMA20
-         4. EMA10 crosses above the Bollinger(20) mid band (EMA20)
+         3. EMA10 > EMA(20)
+         4. EMA10 crosses above EMA(20)  (Bollinger mid band is EMA(20) by default)
          conditions 1-4 all met within the last 10 trading bars
 
     Sell = the reverse of buy.

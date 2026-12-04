@@ -17,8 +17,8 @@ trim-before-top-up** on every run.
 | Strategy | Decision cadence | Places orders? | Buy trigger | Sell trigger |
 |---|---|---|---|---|
 | **CoreEW P20w** ("LegEMA") | Once/week — Mon–Fri 10:05 ET timer, acts on a **new settled week** only (midweek runs are a DB-claimed NO-OP) | ✅ Yes (Alpaca `#PA3GKZYLVO68`) | A leg's own settled **weekly** close is **above** its own EMA(20) → held LONG. The ON legs are equal-weighted to `equity ÷ #ON`; underweight ON legs are topped up | That leg's weekly close crosses **below** its EMA(20) → sold to cash; plus the weekly **equal-weight rebalance** of the ON legs (over-weights trimmed). Trim-before-top-up; all three OFF → whole book cash |
-| **S1 — stocks** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA368CPXNS13`) | First settled daily bar where EMA10>EMA20 **and** CMO20>0 **and** MACD Diff>0 all align → symbol joins the active target set. All active names equal-weighted; new/underweight names bought after sells. **New entries** also skip the tail end of an up-leg (`entry_late`) | Daily EMA10 crosses below EMA20 → outside target/exit; names outside the active set sold first; >20%/$500 overweight trims on every run |
-| **S1 — ETFs** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA3U8GZ96PEN`) | Same S1 state rule over all 28 enabled ETFs; one-time handover completed 2026-11-20→11-24, now explicit `--handover` only | Same daily EMA10 cross-down exit plus outside-target sells and overweight trims |
+| **S1 — stocks** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA368CPXNS13`) | First settled daily bar where EMA10>EMA(20) **and** CMO20>0 **and** MACD Diff>0 all align → symbol joins the active target set. All active names equal-weighted; new/underweight names bought after sells. **New entries** also skip the tail end of an up-leg (`entry_late`) | Daily EMA10 crosses below EMA(20) → outside target/exit; names outside the active set sold first; >20%/$500 overweight trims on every run |
+| **S1 — ETFs** | Once/day, 10:25 ET — last settled **daily** entry & exit | ✅ Yes (Alpaca `#PA3U8GZ96PEN`) | Same S1 state rule over all 28 enabled ETFs (EMA10>EMA(20), CMO20>0, MACD Diff>0); one-time handover completed 2026-11-20→11-24, now explicit `--handover` only | Same daily EMA10 cross-down exit plus outside-target sells and overweight trims |
 | **Daily Signal** | Once/day, 17:00 ET | ❌ No — Slack alert only | **Both** of weekly + daily EMA(10)>SMA(40) crosses are done (see §3) | N/A — never holds a position |
 
 ---
@@ -125,12 +125,13 @@ Two 10:25 ET timers place orders: `swingtrader-cmo-bounce.timer` (stock entrypoi
 **S1 signal (settled bars only):**
 
 - **Daily entry (state, not same-bar cross):** first settled daily bar (`date < today`) where
-  EMA10 > EMA20 **and** CMO20 > 0 **and** MACD Diff > 0 all align; the EMA10 cross may have
-  happened on an earlier bar. The symbol then joins the target set.
-- **Daily exit (only sell):** EMA10 crosses below EMA20. MACD/CMO turning negative while
-  EMA10 stays above EMA20 is a no-op; there is **no** weekly exit in live S1 (TOS-verified on
-  TSN 2026: sells 3/06, 5/28, 8/10; the 7/31 CMO and 11/30 MACD negatives did **not** trigger
-  a TOS sell). This is the live rule for **both** legs (`--signal auto` → `ema_cmo_macd_state`).
+  EMA10 > EMA(20) **and** CMO(20) > 0 **and** MACD Diff > 0 all align; the EMA10 cross may have
+  happened on an earlier bar. The symbol then joins the target set. (EMA(20) is computed as the
+  Bollinger Band mid = `ema(close, 20)`; it is NOT SMA(20).)
+- **Daily exit (only sell):** EMA10 crosses below EMA(20). MACD/CMO turning negative while
+   EMA10 stays above EMA(20) is a no-op; there is **no** weekly exit in live S1 (TOS-verified on
+   TSN 2026: sells 3/06, 5/28, 8/10; the 7/31 CMO and 11/30 MACD negatives did **not** trigger
+   a TOS sell). This is the live rule for **both** legs (`--signal auto` → `ema_cmo_macd_state`).
 - **Tail-end new-entry gate (stock leg, since 2026-12-03):** opening a new position is skipped
   when `cmo_core.entry_late` flags the bar — within the current up-leg the EMA10/EMA20 spread or
   CMO20 has fallen to `<= 0.6 ×` its in-leg peak (leg ≥5 bars old, peak spread ≥2%, peak CMO ≥20).
