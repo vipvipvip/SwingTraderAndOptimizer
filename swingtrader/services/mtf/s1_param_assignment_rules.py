@@ -13,8 +13,11 @@ Interpretability: 100%
 
 import pandas as pd
 import numpy as np
+import os
 import sys
 from pathlib import Path
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 
 class S1ParameterAssignment:
     """Rules-based parameter assignment for S1 strategy"""
@@ -98,7 +101,7 @@ class S1ParameterAssignment:
         # Confidence scoring
         # High volatility and CAGR data → high confidence
         vol_confidence = min(0.95, 0.5 + abs(volatility) * 0.5)  # 50-95%
-        cagr_confidence = 0.75 + (1.0 if abs(cagr) > 10 else 0.0)  # 75-85%
+        cagr_confidence = 0.85 if abs(cagr) > 10 else 0.75  # 75-85%
         
         confidence = {
             'cmo': vol_confidence,
@@ -144,9 +147,9 @@ def main():
     )
     parser.add_argument('--ticker', help='Single ticker assignment')
     parser.add_argument('--batch', help='Batch CSV file')
-    parser.add_argument('--features', default='/tmp/opencode/features_1400.csv',
+    parser.add_argument('--features', default=os.path.join(DATA_DIR, 'features_1400.csv'),
                        help='Features file for batch processing')
-    parser.add_argument('--output', default='/tmp/opencode/s1_assignments_rules.csv',
+    parser.add_argument('--output', default=os.path.join(DATA_DIR, 's1_assignments_rules.csv'),
                        help='Output CSV file')
     
     args = parser.parse_args()

@@ -11,6 +11,7 @@ Usage:
 import argparse
 import csv
 import multiprocessing as mp
+import os
 import sys
 import time
 from datetime import date
@@ -20,6 +21,8 @@ import numpy as np
 
 import cmo_core
 import db
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 
 
 def load_data(ticker: str, start_date: date, end_date: date):
@@ -108,7 +111,7 @@ def replay_s1_paramopt(ticker: str, dates, closes, start_date, end_date,
     rsi = compute_rsi(closes)
     
     CAPITAL = 100000.0
-    COST = 0.0
+    COST = 0.0005
     
     cash = CAPITAL
     shares = 0.0
@@ -223,7 +226,7 @@ def replay_s1_paramopt(ticker: str, dates, closes, start_date, end_date,
 def worker_process(task_queue, result_queue, worker_id):
     """Worker: pull ticker from queue, test all parameters, store results."""
     cmo_values = [-5, -10, -15, -20]
-    mh_values = [20, 30, 40, 50]
+    mh_values = [15, 20, 30, 40, 50]
     rsi_values = [65, 70, 75]
     
     while True:
@@ -269,7 +272,7 @@ def main():
     parser = argparse.ArgumentParser(description='S1 Parameter Optimization: Parallel Processing')
     parser.add_argument('--workers', type=int, default=10, help='Number of worker processes')
     parser.add_argument('--batch-size', type=int, default=100, help='Tickers per batch')
-    parser.add_argument('--output', type=str, default='/tmp/opencode/optimization_results_1400.csv',
+    parser.add_argument('--output', type=str, default=os.path.join(DATA_DIR, 'optimization_results_1400.csv'),
                         help='Output CSV file')
     parser.add_argument('--limit', type=int, default=0, help='Limit tickers (0=all)')
     

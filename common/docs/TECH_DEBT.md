@@ -60,3 +60,35 @@ Dropped (DB 5.1 GB -> 2.85 GB). Rollback only via the pre-drop backup the user m
 - ~~Reinstall `swingtrader-mtf-scorer.service`~~ **Done 2026-10-07** (old `ExecStartPre` lines were harmless):
   `sudo cp swingtrader/services/mtf/systemd/swingtrader-mtf-scorer.service /etc/systemd/system/ && sudo systemctl daemon-reload`
 - Hardcoded ticker counts in comments/docs drift (count is dynamic, `tbl_stock_tickers WHERE enabled`).
+
+## S1 per-ticker parameter research (added 2026-12-06)
+
+### 7. Per-ticker S1 params are research-only and NOT wired into live
+- **Problem:** `swingtrader/services/mtf/data/s1_assignments_rules.csv` (per-ticker
+  CMO / max_hold / RSI, generated from `backtest_s1_replay_paramopt_parallel.py` →
+  `feature_engineering.py` → `s1_param_assignment_rules.py`) is **not read by
+  `s1_live.py`**. Live thresholds are hardcoded in `cmo_core.py`: CMO period 20,
+  MACD 10/20/40 (wma), entry CMO crosses above 0 and MACD Diff > 0, exit daily
+  EMA10 cross-down EMA20. There is no per-ticker CMO threshold, no max-hold exit, and
+  no RSI filter in the live path. The CSV is a staged research artifact only.
+- **Done when (requires user sign-off — AGENTS.md rail 1, live path):**
+  - [ ] Decide whether to add a per-ticker parameterized signal path to `cmo_core.py`
+        (CMO threshold, max-hold exit, RSI gate) or keep params research-only.
+  - [ ] If wired: `s1_live.py` loads `data/s1_assignments_rules.csv`, falls back to the
+        current hardcoded defaults for unknown tickers, and logs the params used per trade.
+
+### 8. Option B — automated weekly regeneration of S1 params (added 2026-12-06)
+- **Current state (Option A):** static CSV, regenerated manually. Can drift as prices change.
+- **Option B build:** a weekly job (proposed Fri 17:15 ET, off the 10:25 live timers)
+  that re-runs the optimizer over the enabled universe, regenerates
+  `s1_assignments_rules.csv`, and validates before publishing.
+- **Done when:**
+  - [ ] systemd timer/service (or cron) runs the 3-step pipeline into `data/` with a
+        timestamped backup of the previous CSV (keep ~4).
+  - [ ] Validation gates block publish on: missing tickers vs `enabled` count, CMO not in
+        {-5,-10,-15,-20}, max_hold not in {15,20,30,40,50}, RSI != 75, or >10% ticker drift
+        vs prior run (require `--force`).
+  - [ ] Auto-rollback to last backup if validation fails; Slack alert on run + on failure.
+  - **Est:** ~2h build, ~30 min/week runtime (6 workers).
+- **Routing note:** this only matters if item 7 is wired into live; otherwise Option B just
+  refreshes a research CSV.

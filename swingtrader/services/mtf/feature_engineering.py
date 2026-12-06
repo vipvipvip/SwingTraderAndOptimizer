@@ -8,6 +8,7 @@ Usage:
 """
 import argparse
 import csv
+import os
 import sys
 from datetime import date, timedelta
 
@@ -15,13 +16,15 @@ import numpy as np
 
 import db
 
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+
 
 def compute_volatility_and_dd(closes):
     """Compute annualized volatility and 1-year max drawdown."""
     if len(closes) < 2:
         return None, None
     
-    returns = [(closes[i] / closes[i+1] - 1) for i in range(len(closes)-1)]
+    returns = [(closes[i+1] / closes[i] - 1) for i in range(len(closes)-1)]
     volatility = np.std(returns) * np.sqrt(252)
     
     cum_returns = np.cumprod([1 + r for r in returns])
@@ -34,9 +37,9 @@ def compute_volatility_and_dd(closes):
 
 def main():
     parser = argparse.ArgumentParser(description='Feature Engineering for ML Training')
-    parser.add_argument('--input', type=str, default='/tmp/opencode/optimization_results_1400.csv',
+    parser.add_argument('--input', type=str, default=os.path.join(DATA_DIR, 'optimization_results_1400.csv'),
                         help='Input optimization results CSV')
-    parser.add_argument('--output', type=str, default='/tmp/opencode/features_1400.csv',
+    parser.add_argument('--output', type=str, default=os.path.join(DATA_DIR, 'features_1400.csv'),
                         help='Output features CSV')
     
     args = parser.parse_args()
