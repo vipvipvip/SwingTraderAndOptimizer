@@ -1,10 +1,11 @@
 # MTF Top-N Daily Runner — emasma Rotation Strategy
 
 > **Status 2026-11-20:** the whole emasma MTF path is **retired** by owner-directed S1 full
-> replace. `swingtrader-mtf-executor.timer` still calls `executor_retry.py --mode etf`, but that
-> entrypoint now dispatches to `s1_live.py --mode etf`; `swingtrader-mtf-scorer.timer` still calls
-> `runner.py --action score --mode etf --strategy emasma`, which now calls
-> `s1_live._recap('etf')` and exits. Everything below is historical/rollback reference.
+> replace. **Units renamed 2026-12-07:** `mtf-executor` → `swingtrader-s1-etf`,
+> `mtf-scorer` → `swingtrader-s1-recap`. `swingtrader-s1-etf.timer` calls
+> `executor_retry.py --mode etf` (→ `s1_live.py --mode etf`); `swingtrader-s1-recap.timer` calls
+> `runner.py --action score --mode etf` (→ `s1_live._recap('etf')`). Everything below is
+> historical/rollback reference.
 
 ## Overview
 

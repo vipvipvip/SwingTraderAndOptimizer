@@ -423,8 +423,8 @@ and generate BUY/SELL signals at cycle turning points.
 > neither is live. Full detail: [services_doc/mtf_daily_runner.md](services_doc/mtf_daily_runner.md);
 > buy/sell mechanics: [BUY_SELL_TRIGGERS.md](BUY_SELL_TRIGGERS.md).
 
-**Service:** `swingtrader-mtf-executor.service` (systemd, once/day 10:25 ET — scores AND
-executes in the same run; the separate evening scorer is disabled)  
+**Service:** `swingtrader-s1-etf.service` (renamed from `mtf-executor` 2026-12-07). This retired
+emasma path was replaced by S1 on 2026-11-20 — current mechanics: `BUY_SELL_TRIGGERS.md`.  
 **Location:** `swingtrader/services/mtf/runner.py` + `executor.py`  
 **Universe:** VTI stocks (top-25) + ETFs (top-3) — two independent legs, same run  
 **Account:** Alpaca paper (stocks #PA368CPXNS13 / ETFs #PA3U8GZ96PEN — keys in `mtf/.env`)

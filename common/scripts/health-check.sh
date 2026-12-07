@@ -123,7 +123,7 @@ else
 fi
 
 # Check for recent scanner service failures
-for svc in swingtrader-scanner-update swingtrader-scanner-backfill; do
+for svc in swingtrader-scanner-backfill; do
     if systemctl is-failed "$svc.service" >/dev/null 2>&1; then
         warn "$svc.service is in failed state"
     fi
@@ -246,7 +246,7 @@ echo ""
 echo "--- System Timers ---"
 
 # Strategy timers with next run time
-for timer in swingtrader-scanner-update swingtrader-scanner-backfill swingtrader-mtf-executor swingtrader-daily-signal; do
+for timer in swingtrader-s1-stock swingtrader-s1-etf swingtrader-scanner-backfill swingtrader-daily-signal; do
     if systemctl is-enabled "$timer.timer" >/dev/null 2>&1; then
         NEXT=$(systemctl show "$timer.timer" -p NextElapseUSecRealtime --value 2>/dev/null || echo "?")
         TRIGGER=$(timer_schedule "$timer.timer")
@@ -257,7 +257,7 @@ for timer in swingtrader-scanner-update swingtrader-scanner-backfill swingtrader
 done
 
 # Disabled-by-design timers (informational, not warnings)
-echo "    (disabled by design: swingtrader-mtf-scorer — score inline in 10:25 executor; swingtrader-optimizer — retired 2026-09-12)"
+echo "    (disabled by design: swingtrader-optimizer — retired 2026-09-12)"
 
 # Earnings timers
 for timer in swingtrader-earnings-refresh swingtrader-earnings-screener; do
@@ -284,7 +284,7 @@ done
 echo ""
 echo "--- Recent Timer Service Runs ---"
 
-for svc in swingtrader-scanner-update swingtrader-scanner-backfill swingtrader-mtf-executor swingtrader-daily-signal swingtrader-earnings-screener swingtrader-earnings-refresh swingtrader-legema; do
+for svc in swingtrader-s1-stock swingtrader-s1-etf swingtrader-s1-recap swingtrader-scanner-backfill swingtrader-daily-signal swingtrader-earnings-screener swingtrader-earnings-refresh swingtrader-legema; do
     # NOTE: `systemctl is-active` exits non-zero for inactive oneshots, so a bare
     # `|| echo not-found` appends a bogus second line — capture the status only.
     STATUS=$(systemctl is-active "$svc" 2>/dev/null || true)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cmo_live.py — S1 stock 10:25 timer entrypoint.
 
-The installed systemd unit (`swingtrader-cmo-bounce.service`) still runs this
+The installed systemd unit (`swingtrader-s1-stock.service`) runs this
 file. It no longer trades anything itself: it translates the legacy CLI flags
 into an argv list and delegates to `s1_live.main(['--mode', 'stock', ...])`.
 

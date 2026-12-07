@@ -8,8 +8,8 @@ Wants=network-online.target
 # this true on a normal boot; Before= makes it true when several timers are dispatched
 # together (late boot / manual catch-up), which is exactly when stale prices leak into a
 # scoring run. Ordering only applies to units started in the same transaction.
-Before=swingtrader-legema.service swingtrader-mtf-executor.service \
-swingtrader-mtf-scorer.service swingtrader-daily-signal.service \
+Before=swingtrader-legema.service swingtrader-s1-etf.service \
+swingtrader-s1-recap.service swingtrader-daily-signal.service \
 swingtrader-weekly-takeoff.service
 
 [Service]

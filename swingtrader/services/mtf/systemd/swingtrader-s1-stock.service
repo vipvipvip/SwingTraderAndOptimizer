@@ -12,6 +12,9 @@ ExecStart=/home/dikesh/data/dev/SwingTraderAndOptimizer/swingtrader/services/opt
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1
+# Arming gate: skip NEW stock entries whose run began before this date (exits/
+# holds unaffected). Set at go-live so S1 doesn't inherit pre-existing trends.
+Environment=S1_START_DATE=2026-12-07
 TimeoutStopSec=300
 TimeoutStartSec=2h
 

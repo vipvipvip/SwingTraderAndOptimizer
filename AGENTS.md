@@ -28,7 +28,7 @@ Concerns are decoupled; each area owns its detail in `common/docs/`. **Start a t
 4. **Dedupe/data integrity:** `save_pending` deletes all unconsumed for the mode before INSERT (never restore same-sig_date DELETE); CoreEW week claim on `coreew_runs` via `insertOrIgnore` (dry-run never claims; `--override` releases).
 5. **Settled bars only:** validate DCO flips on `date < today`, never live/partial; S1 weekly exit uses `bar_date + 7 <= sig_date`. Hourly data is never a live signal.
 6. **`php artisan migrate` FAILS in this repo** — apply new migrations with `--path=...` (stale migrations table vs raw-SQL tables).
-7. **Uptime:** no box-enforced power window; mornings fragile (scanner-update fires on boot ~09:32; boot after 10:25 = **no MTF/CMO that day**, since `mtf-executor` and `cmo-bounce` are `Persistent=false` on purpose). Not all timers are `Persistent` — see the split table in `common/docs/services_doc/README.md`. Do not design schedules around 17:10.
+7. **Uptime:** no box-enforced power window; mornings fragile (`prices-load` catch-up fires on boot ~09:32; boot after 10:25 = **no S1 that day**, since `s1-etf` and `s1-stock` are `Persistent=false` on purpose). Not all timers are `Persistent` — see the split table in `common/docs/services_doc/README.md`. Do not design schedules around 17:10.
 8. **Engine constants:** EMA=10, SMA=40, COST=0.0005, CAPITAL=100000. Universe = 1,422 stocks + 28 ETFs (1,450 enabled; count is dynamic: `tbl_stock_tickers WHERE enabled`).
 
 ## Critical context

@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily CMO Bounce40 Stock Executor Timer (10:25 ET)
+Description=S1 Stock Daily Executor Timer (10:25 ET)
 Documentation=https://github.com/anomalyco/SwingTraderAndOptimizer
 After=network.target swingtrader-db.service swingtrader-scanner-backfill.timer
 

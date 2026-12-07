@@ -281,14 +281,13 @@ sudo systemctl enable --now <unit>.timer
 | Timer | Source | Schedule (ET) | Purpose |
 |---|---|---|---|
 | `swingtrader-prices-load` | `mtf/systemd/` | Mon–Fri 09:05 | canonical `tbl_prices_*` load + ATR |
-| `swingtrader-scanner-update` | `scanner/systemd/` | Mon–Fri 09:00 | pre-close legacy bar populate |
 | `swingtrader-legema` | `mtf/systemd/` | Mon–Fri 10:05 | **CoreEW P20w — places orders** |
-| `swingtrader-cmo-bounce` | `mtf/systemd/` | Mon–Fri 10:25 | **S1 stocks — daily-entry / settled-weekly-exit; places orders** (same unit/entrypoint, `cmo_live.py` → `s1_live.py` since 2026-11-20) |
-| `swingtrader-mtf-executor` | `mtf/systemd/` | Mon–Fri 10:25 | **S1 ETF — daily-entry / settled-weekly-exit; places orders** (same unit/entrypoint, `executor_retry.py` → `s1_live.py` since 2026-11-20) |
+| `swingtrader-s1-stock` | `mtf/systemd/` | Mon–Fri 10:25 | **S1 stocks — daily EMA state entry/exit; places orders** (`cmo_live.py` → `s1_live.py`; renamed from `cmo-bounce` 2026-12-07) |
+| `swingtrader-s1-etf` | `mtf/systemd/` | Mon–Fri 10:25 | **S1 ETF — daily EMA state entry/exit; places orders** (`executor_retry.py` → `s1_live.py`; renamed from `mtf-executor` 2026-12-07) |
 | `swingtrader-scanner-backfill` | `scanner/systemd/` | Mon–Fri 16:30 | post-close settle of the 16:00 close |
 | `swingtrader-backup` | `swingtrader/systemd/` | daily 16:15 | PostgreSQL backup |
 | `swingtrader-earnings-screener` | `scanner/systemd/` | Mon–Fri every 30 min, 09:30–15:30 | earnings-crossover scan → Slack |
-| `swingtrader-mtf-scorer` | `mtf/systemd/` | Mon–Fri 16:45 | S1 ETF evening recap → Slack, no orders (`runner.py` → `s1_live._recap()` since 2026-11-20) |
+| `swingtrader-s1-recap` | `mtf/systemd/` | Mon–Fri 16:45 | S1 ETF evening recap → Slack, no orders (`runner.py` → `s1_live._recap()`; renamed from `mtf-scorer` 2026-12-07) |
 | `swingtrader-daily-signal` | `ema_sma_crossover/systemd/` | Mon–Fri 17:00 | Daily Signal → Slack, no orders |
 | `swingtrader-weekly-takeoff` | `weekly_takeoff/systemd/` | Fri 17:15 | take-off scan → Slack, no orders |
 
@@ -298,16 +297,13 @@ Enable them all:
 sudo systemctl daemon-reload
 sudo systemctl enable swingtrader-db.service swingtrader-backend.service
 sudo systemctl enable \
-  swingtrader-prices-load.timer swingtrader-scanner-update.timer \
-  swingtrader-legema.timer swingtrader-mtf-executor.timer \
+  swingtrader-prices-load.timer \
+  swingtrader-legema.timer swingtrader-s1-etf.timer swingtrader-s1-stock.timer \
   swingtrader-scanner-backfill.timer swingtrader-backup.timer \
-  swingtrader-earnings-screener.timer swingtrader-mtf-scorer.timer \
+  swingtrader-earnings-screener.timer swingtrader-s1-recap.timer \
   swingtrader-daily-signal.timer swingtrader-weekly-takeoff.timer
 ```
 
-> **Not installed, do not enable blind:** `swingtrader-mtf-preview.*` exists in
-> `mtf/systemd/` but was never deployed; running it alongside the live scorer would
-> post the evening Slack summary twice.
 >
 > **Every timer is `Persistent=true`.** A timer missed while the box was off fires at
 > the next boot. That is what rescues a late morning — but it also means a unit can
@@ -428,7 +424,7 @@ the entire unit.
 **Strategy unit ran but placed no orders** — usually the data gate, not the strategy:
 
 ```bash
-sudo journalctl -u swingtrader-mtf-executor -n 80 --no-pager | grep -iE 'readiness|freshness|blocked'
+sudo journalctl -u swingtrader-s1-etf -n 80 --no-pager | grep -iE 'readiness|freshness|blocked'
 ```
 
 `data_readiness.py` is authoritative. A skipped run is the gate working correctly.

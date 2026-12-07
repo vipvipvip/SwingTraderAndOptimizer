@@ -1511,7 +1511,7 @@ if __name__ == '__main__':
     parser.add_argument('--live', action='store_true',
                         help='Deprecated: use --action execute instead')
     args = parser.parse_args()
-    if args.action == 'score' and args.mode == 'etf' and args.strategy == 'emasma':
+    if args.action == 'score' and args.mode == 'etf':
         import s1_live
         sys.exit(0 if s1_live._recap('etf', send_slack=not args.no_slack) else 1)
     live = args.live or args.action == 'execute'

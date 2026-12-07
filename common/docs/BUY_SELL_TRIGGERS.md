@@ -116,11 +116,11 @@ retired driver, not the live one.**
 `cmo_universe.py` supplies the dynamic stock pool; `executor.py` supplies Alpaca fill/key
 helpers; `backtest_s1_single.py` / `backtest_s1_portfolio.py` are the A/B research scripts, and
 `backtest_s1_tailend.py` is the live-faithful PIT A/B for the tail-end new-entry gate.
-Two 10:25 ET timers place orders: `swingtrader-cmo-bounce.timer` (stock entrypoint
-`cmo_live.py` → `s1_live.py --mode stock`) and `swingtrader-mtf-executor.timer` (ETF entrypoint
+Two 10:25 ET timers place orders: `swingtrader-s1-stock.timer` (stock entrypoint
+`cmo_live.py` → `s1_live.py --mode stock`) and `swingtrader-s1-etf.timer` (ETF entrypoint
 `executor_retry.py --mode etf` → `s1_live.py --mode etf`). The 16:45
-`swingtrader-mtf-scorer.timer` still calls `runner.py`, which now calls
-`s1_live._recap('etf')` and exits without orders.
+`swingtrader-s1-recap.timer` calls `runner.py`, which calls
+`s1_live._recap('etf')` and exits without orders. (Units renamed from `cmo-bounce`/`mtf-executor`/`mtf-scorer` on 2026-12-07.)
 
 **S1 signal (settled bars only):**
 
