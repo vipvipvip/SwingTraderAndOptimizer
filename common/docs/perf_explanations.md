@@ -122,7 +122,7 @@ hourly)" — backtest on the core ETFs (QQQ/VTI/VTV), equal-weight passers, 100%
 none pass. Does this replace the EMA/SMA + MACD/PPO stack?
 
 ### Answer: for TIMING broad beta, a weekly ratchet alone is sufficient; for SELECTION it says nothing
-`backtest_ratchet_timing.py` (Jul 2023 → Aug 2026, 782 trading days, ATR mult 2.0):
+`backtest_ratchet_timing.py` (removed 2026-12-07; Jul 2023 → Aug 2026, 782 trading days, ATR mult 2.0):
 
 | Ratchet timeframes | Return | Max DD | Trades |
 |---|---|---|---|
@@ -231,7 +231,7 @@ reference only and are no longer reproducible.
 
 ### Clean-slate live test (2026-09-01)
 All MTF stock positions were manually liquidated in the Alpaca paper UI → account flat.
-`reconcile_trades.py --mode stock` rebuilt `mtf_trades` from Alpaca's authoritative fill
+`reconcile_trades.py --mode stock` (removed 2026-12-07) rebuilt `mtf_trades` from Alpaca's authoritative fill
 history (234 fills; CRNX skips expected post-deletion). Executor reads holdings from Alpaca
 as source of truth, so no state sync needed — next top-10 builds from scratch.
 **Note:** Alpaca has NO API to reset a paper account to $100K. Reset = delete/recreate the
@@ -251,4 +251,4 @@ while staying within ~2 pts of the best-return variant, and it targets the live 
 - MTF runner: `swingtrader/services/mtf/runner.py` (`_compute_score`, `_compute_emasma_score`) — the v2 scorer `_compute_v2_score` and `backtest_v2.py` were removed 2026-09-26
 - CHAND executor: `swingtrader/backend/app/Services/TradeExecutorService.php`
 - MTF backtest engine: `swingtrader/services/mtf/backtest_topn_multitf.py`
-- Ratchet timing backtest: `swingtrader/services/mtf/backtest_ratchet_timing.py`
+- Ratchet timing backtest: `swingtrader/services/mtf/backtest_ratchet_timing.py` (**removed 2026-12-07**; git history)

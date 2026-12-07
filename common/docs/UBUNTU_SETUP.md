@@ -465,5 +465,5 @@ or the next deploy resurrects it.
 - [`services_doc/README.md`](services_doc/README.md) — **live service inventory** (status, schedule, purpose)
 - [`OPERATING_RULES.md`](OPERATING_RULES.md) — operating rules and current system state
 - [`ALPACA_KEYS.md`](ALPACA_KEYS.md) — which keys belong to which account/component
-- [`COMMAND_REFERENCE.md`](COMMAND_REFERENCE.md) — command reference ⚠️ **also pre-restructure**
+- [`COMMAND_REFERENCE.md`](archive/COMMAND_REFERENCE.md) — command reference ⚠️ **archived 2026-12-07 (pre-restructure)**
 - [`AGENTS.md`](../../AGENTS.md) — repo entry point and safety rails

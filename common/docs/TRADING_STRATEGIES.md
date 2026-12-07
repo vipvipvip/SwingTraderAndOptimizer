@@ -42,7 +42,7 @@ All systems share the same database (`swingtrader`) and Alpaca data source, but 
 > (2026-09-21, commit `0d51a21`, `trades:execute-EW-gate`; itself since replaced). The
 > pure-EW status notes below describe the off-cron rollback driver. Every gate backtest
 > published before 2026-09-25 (variant B in `backtest_trio_ew.py`, the old
-> `dump_coreew_equity.py` dashboard curves, the "+98.3% / 7.1% DD" and "+304.76% / 11% DD"
+> `dump_coreew_equity.py` dashboard curves (script removed 2026-12-07), the "+98.3% / 7.1% DD" and "+304.76% / 11% DD"
 > references) read the **current week's** weekly row, which in the DB already holds that
 > week's **Friday** close — Monday–Friday decisions peeked ahead. The live gate reads only
 > completed weeks (variant S, `backtest_trio_ew.py --settled-friday`), verified by an

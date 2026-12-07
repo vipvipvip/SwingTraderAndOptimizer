@@ -203,7 +203,7 @@ in-progress/partial bar.
 - `common/docs/coreew_family.md` — CoreEW narrative, backtest numbers, rejected overlays, and
   the EG100 → P20w decision history.
 - `swingtrader/services/mtf/{cmo_live.py,cmo_core.py,cmo_universe.py}` — daily CMO Bounce40 stock implementation.
-- `common/docs/CMO_STRATEGY.md` §5k — CMO live wiring, cutover, and verification detail.
+- `common/docs/archive/CMO_STRATEGY.md` §5k — CMO live wiring, cutover, and verification detail (retired strategy; archived 2026-12-07).
 - `swingtrader/services/mtf/{runner.py,executor.py,config.py}` — MTF ETF Top-N implementation (ETF-only live).
 - `swingtrader/services/ema_sma_crossover/daily_signal_service.py` — Daily Signal implementation.
 - `swingtrader/services/mtf/trigger_levels.py` + [SPEC_trigger_levels.md](SPEC_trigger_levels.md) — Slack report (10:00 / 17:05 ET) of the next buy/sell **price** per ticker for CoreEW P20w only (QQQ/VTI/VTV): the last settled weekly EMA20, at which the leg flips. MTF-ETF rank levels were removed 2026-11-25 (strategy replaced by S1 on 2026-11-20).

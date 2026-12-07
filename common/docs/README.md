@@ -27,10 +27,10 @@ AGENTS.md and the code over the doc.
 - **[perf_explanations.md](perf_explanations.md)** — dated research log (exit-logic bugs,
   live-vs-backtest gaps, lookahead audits). Each entry is timestamped and later corrections
   are appended inline rather than rewriting history — read it as a log, not a current-state doc.
-- **[HANDOFF_CoreEW_rename.md](HANDOFF_CoreEW_rename.md)** — historical handoff from the
+- **[HANDOFF_CoreEW_rename.md](archive/HANDOFF_CoreEW_rename.md)** — historical handoff from the
   CHAND→CoreEW rename + intraday drift-gate/gain-rake work. Superseded by CoreEG100 and then
   by P20w; kept for context on how the current driver's predecessors worked.
-- **[mtf-infra-refactor-plan.md](mtf-infra-refactor-plan.md)** — archived infra plan.
+- **[mtf-infra-refactor-plan.md](archive/mtf-infra-refactor-plan.md)** — archived infra plan.
 
 ## Operations
 
@@ -57,10 +57,9 @@ AGENTS.md and the code over the doc.
   pre-restructure *and actively misleading* (it told you to add a `schedule:run` crontab
   entry that does not exist, referenced the retired `run_nightly.sh`, and used root-level
   `backend/`/`optimizer/` paths).
-- **[COMMAND_REFERENCE.md](COMMAND_REFERENCE.md)** — ⚠️ **still pre-restructure.** Predates the
-  move into `swingtrader/` and CoreEW/MTF; paths and the optimizer/executor sections no longer
-  match. Don't run commands from it without checking the real path. For current commands use
-  `UBUNTU_SETUP.md`, `services_doc/README.md`, and `AGENTS.md`.
+- **[COMMAND_REFERENCE.md](archive/COMMAND_REFERENCE.md)** — ⚠️ **archived 2026-12-07 (pre-restructure).**
+  Predates the move into `swingtrader/` and CoreEW/S1; paths and the optimizer/executor sections
+  no longer match. For current commands use `UBUNTU_SETUP.md`, `services_doc/README.md`, and `AGENTS.md`.
 
 ## Development
 
@@ -81,7 +80,7 @@ AGENTS.md and the code over the doc.
   — the SEC-filing-first methodology behind the `stock-analysis` skill.
 - **[Stock-Research/VSCODE_AUTOMATION_PROMPT_COMPLETE.md](Stock-Research/VSCODE_AUTOMATION_PROMPT_COMPLETE.md)**
   — the automation prompt built on that methodology.
-- **[Stock-Research/RnD/](Stock-Research/RnD/)** — working notes from an Aug 2026 BDX/ZBRA/SMTC
+- **[Stock-Research/RnD/](archive/RnD/)** — working notes from an Aug 2026 BDX/ZBRA/SMTC
   research pass; catalyst dates in it have since passed. Superseded by the formalized
   `stock-analysis` skill — treat as historical, not a live watchlist.
 
@@ -119,8 +118,10 @@ $1M/$100K Alpaca paper accounts:
 1. **CoreEW P20w ("LegEMA")** — QQQ/VTI/VTV, each leg long only while its own settled weekly
    close is above its own EMA(20); ON legs are equal-weighted, OFF legs sit in cash. Acts once
    per new settled week (systemd timer, Mon–Fri 10:05 ET).
-2. **MTF Top-N** — daily rotation into the top-25 stocks / top-3 ETFs by weekly EMA/SMA gap
-   score, once/day at 10:25 ET, with a daily-ATR ratchet exit on the stock leg.
+2. **S1 (daily EMA/CMO/MACD state)** — a stock leg (`#PA368CPXNS13`) and an ETF leg
+   (`#PA3U8GZ96PEN`) each act once/day at 10:25 ET: enter while daily EMA10>EMA20,
+   CMO20>0 and MACD Diff>0 all align, exit on EMA10 crossing down EMA20. A 16:45 recap
+   posts to Slack (no orders).
 3. **Daily Signal** — Slack-only alert (no orders) when a ticker completes **both** of the
    weekly/daily EMA(10)>SMA(40) crosses, once/day at 17:00 ET.
 
@@ -131,8 +132,8 @@ uptime reality).
 **Infrastructure:** PostgreSQL (`swingtrader-db`, Docker) · Laravel backend (port 9000) ·
 Svelte/Vite frontend (port 5173) · systemd services/timers for everything scheduled (see
 `services_doc/`) — there is no framework-level (`php artisan schedule:run`) trade execution
-anymore; every live driver is a systemd timer (CoreEW P20w, MTF, Daily Signal, scanner
-ingestion). CoreEG100's old 5-min crontab line is the only remaining cron entry, and it is
+anymore; every live driver is a systemd timer (CoreEW P20w, S1 stock+ETF, Daily Signal,
+scanner ingestion). CoreEG100's old 5-min crontab line is the only remaining cron entry, and it is
 commented out (retired 2026-09-28, kept for rollback).
 
 ---

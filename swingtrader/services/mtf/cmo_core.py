@@ -23,7 +23,7 @@ four. Mirror sell uses the same chain on the four bearish conditions.
 `window <= 0` disables expiry (legacy no-window chain).
 
 The book is a per-name state machine (Mode A), NOT a rank rotation: a held name
-leaves only when its own mirror sell window fires. See common/docs/CMO_STRATEGY.md.
+leaves only when its own mirror sell window fires. See common/docs/archive/CMO_STRATEGY.md.
 
 Pure module: no DB, no I/O, no config side effects.
 """

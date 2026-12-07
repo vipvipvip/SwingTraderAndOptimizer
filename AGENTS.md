@@ -1,6 +1,6 @@
 # Landing — SwingTraderAndOptimizer
 
-> **Resume current work:** S1 full replace 2026-11-20 (MTF emasma ETF + MTF-stock/CMO Bounce40 replaced on the same 10:25 timers by `s1_live.py`). Daily Signal spec `common/docs/BUY_SELL_TRIGGERS.md` §3 (WCO∧DCO) and **CoreEW LegEMA P20w go-live** 2026-09-28 (P20w LIVE on #PA3GKZYLVO68, replacing EG100). **Commercialization (retail): `common/docs/HANDOFF_commercialization.md` + `common/docs/commercial/`.** **Explosion/jerk research (2026-11-07): `common/docs/EXPLOSION_SIGNAL.md`** — researched tool only, not live. Prior: `common/docs/HANDOFF_CoreEW_rename.md`.
+> **Resume current work:** S1 full replace 2026-11-20 (MTF emasma ETF + MTF-stock/CMO Bounce40 replaced on the same 10:25 timers by `s1_live.py`). Daily Signal spec `common/docs/BUY_SELL_TRIGGERS.md` §3 (WCO∧DCO) and **CoreEW LegEMA P20w go-live** 2026-09-28 (P20w LIVE on #PA3GKZYLVO68, replacing EG100). **Commercialization (retail): `common/docs/HANDOFF_commercialization.md` + `common/docs/commercial/`.** **Explosion/jerk research (2026-11-07): `common/docs/EXPLOSION_SIGNAL.md`** — researched tool only, not live. Prior: `common/docs/archive/HANDOFF_CoreEW_rename.md`.
 
 ## Objective
 Find/trade the best entry across all strategies via systematic backtesting, scanner UI, and live automated execution. Explorer Dashboard unifies signals from all strategies (CoreEW/MTF/Daily) with an Early breakout column.

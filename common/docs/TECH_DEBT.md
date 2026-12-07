@@ -26,8 +26,8 @@ Live-path items (marked **LIVE**) need user sign-off before any change (AGENTS.m
 
 ### 2. Backtests on the old tables — **mostly done 2026-10-07**
 Repointed to `tbl_prices_*`: `backtest_topn_multitf.py`, `backtest_trio_ew.py`,
-`backtest_ratchet_timing.py` (weekly+daily only), `tos_replicate.py`, `validate_prices.py`
-(old-vs-new comparison now optional). Baseline cache re-cached on the new tables. Basis shifts
+`validate_prices.py` (old-vs-new comparison now optional). `backtest_ratchet_timing.py` and
+`tos_replicate.py` were removed 2026-12-07. Baseline cache re-cached on the new tables. Basis shifts
 results (split/dividend adjusted): treat as A/B only; MTF stock top-10 moved ~28% vs the old basis.
 **Deleted 2026-10-07 (dead; all recoverable from git history):** `backtest_regime_gate.py` and `audit/`
 (both needed hourly bars, purged 2026-10-02), the whole `swingtrader/services/ppo/` dir + `ppo_zero_cross_study.py`
@@ -66,7 +66,7 @@ Dropped (DB 5.1 GB -> 2.85 GB). Rollback only via the pre-drop backup the user m
 ### 7. Per-ticker S1 params are research-only and NOT wired into live
 - **Problem:** `swingtrader/services/mtf/data/s1_assignments_rules.csv` (per-ticker
   CMO / max_hold / RSI, generated from `backtest_s1_replay_paramopt_parallel.py` →
-  `feature_engineering.py` → `s1_param_assignment_rules.py`) is **not read by
+  `feature_engineering.py` → `s1_param_assignment_rules.py`, all removed 2026-12-07) is **not read by
   `s1_live.py`**. Live thresholds are hardcoded in `cmo_core.py`: CMO period 20,
   MACD 10/20/40 (wma), entry CMO crosses above 0 and MACD Diff > 0, exit daily
   EMA10 cross-down EMA20. There is no per-ticker CMO threshold, no max-hold exit, and

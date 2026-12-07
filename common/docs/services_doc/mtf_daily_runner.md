@@ -244,7 +244,7 @@ All files live under `swingtrader/services/mtf/`:
 | `db.py` | Scanner DB access + `mtf_pending`/`mtf_runs`/`mtf_positions`/`mtf_trades` state |
 | `executor.py` | Alpaca order executor (mode-dependent keys: stock #PA368CPXNS13, etf #PA3U8GZ96PEN — from `mtf/.env`); `reconcile_trades()` rebuilds `mtf_trades` from Alpaca fills; `market_gate_off=True` liquidates the stock book and skips buys |
 | `coreew_gate.py` | Reads the live PHP-canonical `trades:coreew-leg-ema-series` P20w state for QQQ/VTI/VTV, maps `any`/`majority`/`all`/`qqq` to a flat/entry gate, and fails open on transport/parse errors |
-| `reconcile_trades.py` | CLI wrapper: `--mode all\|stock\|etf` — idempotent fill-log rebuild from Alpaca's authoritative order history |
+| `reconcile_trades.py` | **removed 2026-12-07** — use `executor.reconcile_trades()` (idempotent fill-log rebuild from Alpaca's order history) |
 | `format_etf.py` | Shared ETF P&L table formatting (Slack + show_picks) |
 | `health_check.py` | DB-backed health checks (mtf_runs staleness, pending status, data freshness) |
 | `.env` | Environment variables (DB creds, Slack webhook URL) |
@@ -532,6 +532,6 @@ re-running the scorer replaces that mode's pending, and executing marks it consu
 
 ### Read-write (mtf_ tables, created by init_db())
 - `mtf_positions` — Real open positions (ticker_id, symbol, quantity, entry_price, entry_at) — source of truth for holdings/MTM
-- `mtf_trades` — Historical trade log (ticker_id, symbol, side, quantity, price, pnl, executed_at). **Source of truth for fills is Alpaca** — if the log ever disagrees with real fills, rebuild it with `python3 reconcile_trades.py --mode all`
+- `mtf_trades` — Historical trade log (ticker_id, symbol, side, quantity, price, pnl, executed_at). **Source of truth for fills is Alpaca** — if the log ever disagrees with real fills, rebuild it with `executor.reconcile_trades()` (standalone `reconcile_trades.py` removed 2026-12-07)
 - `mtf_pending` — Scorer's picks for the executor (mode, top_symbols JSONB, score_detail JSONB, sig_date, consumed_at). Written and consumed within the same 10:25 run; a stale unconsumed row from a failed prior execution is refused by the execute freshness guard and superseded by the next run's pick.
 - `mtf_runs` — Run history for ops/staleness (mode, sig_date, action, status, detail, created_at)
