@@ -31,6 +31,7 @@ from datetime import date
 import numpy as np
 
 import cmo_core
+import cmo_universe
 import db
 
 CAPITAL = 100000.0
@@ -55,7 +56,8 @@ def load(start=START, end=END):
 
     pit = defaultdict(set)
     cur.execute("SELECT as_of_date, symbol FROM universe_snapshots "
-                "WHERE mode='s1_stock_pit' AND source='combined'")
+                "WHERE mode=%s AND source=%s",
+                (cmo_universe.S1_STOCK_PIT_MODE, cmo_universe.S1_STOCK_PIT_SOURCE))
     for d, s in cur.fetchall():
         pit[d].add(s)
     stock_syms = set().union(*pit.values()) if pit else set()
@@ -104,8 +106,8 @@ def load(start=START, end=END):
     return out, gdates, pit
 
 
-def prepare_base(sym):
-    arr = cmo_core.build_signal_arrays(sym._ind, mode='ema_cmo_macd_state')
+def prepare_base(sym, mode='ema_cmo_macd_state'):
+    arr = cmo_core.build_signal_arrays(sym._ind, mode=mode)
     sym._arr = arr
     held = np.zeros(len(sym.close), dtype=bool)
     h = False
@@ -125,10 +127,10 @@ def set_late(sym, gate):
         arr['buy'], arr['sell'], **gate)
 
 
-def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, **gate):
+def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, entry_mode='ema_cmo_macd_state', **gate):
     for sym in pool_syms:
         if not hasattr(S[sym], 'held'):
-            prepare_base(S[sym])
+            prepare_base(S[sym], entry_mode)
     if gate_on:
         for sym in pool_syms:
             set_late(S[sym], gate)
@@ -291,6 +293,8 @@ def main(argv=None):
     ap.add_argument('--no-cmo', action='store_true', help='drop the CMO term')
     ap.add_argument('--renorm', action='store_true',
                     help='keep exposure constant (resize over entered names)')
+    ap.add_argument('--entry', choices=('above', 'below'), default='above',
+                    help='above = live (CMO>0); below = early (CMO just below 0)')
     ap.add_argument('--start', default=START.isoformat())
     ap.add_argument('--end', default=END.isoformat())
     args = ap.parse_args(argv)
@@ -310,14 +314,17 @@ def main(argv=None):
 
     gate_base = dict(cmo_core.ENTRY_LATE_DEFAULTS)
     gate_base['use_cmo'] = not args.no_cmo
+    entry_mode = ('ema_cmo_macd_state' if args.entry == 'above'
+                  else 'ema_cmo_macd_state_below')
+    print(f'entry={args.entry} mode={entry_mode}', flush=True)
     for name, pool, pit_arg in legs:
         print(f'\n===== {name} =====', flush=True)
-        eq, ex, tr, _, st = run(S, gdates, pool, False, pit=pit_arg)
+        eq, ex, tr, _, st = run(S, gdates, pool, False, pit=pit_arg, entry_mode=entry_mode)
         print(fmt('baseline', metrics(eq, gdates, ex, tr, st)), flush=True)
         for fade in (float(x) for x in args.fades.split(',')):
             gate = dict(gate_base, fade=fade)
             eq, ex, tr, bl, st = run(S, gdates, pool, True, pit=pit_arg,
-                                     renorm=args.renorm, **gate)
+                                     renorm=args.renorm, entry_mode=entry_mode, **gate)
             m = metrics(eq, gdates, ex, tr, st)
             print(fmt(f'gate fade={fade:g} blk={bl}', m), flush=True)
     return 0

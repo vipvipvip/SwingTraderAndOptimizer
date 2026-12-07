@@ -31,6 +31,13 @@ TAKEOFF_W = {
     'ret20': 1.1,
 }
 
+# Canonical point-in-time universe store: the single source of truth shared by
+# live (s1_live._pool) and backtests (backtest_s1_tailend.load). The writer
+# (universe_snapshot.snapshot_s1_stock) persists exactly these keys, so there is
+# one place the live and backtest universes come from.
+S1_STOCK_PIT_MODE = 's1_stock_pit'
+S1_STOCK_PIT_SOURCE = 'combined'
+
 
 def ewm(series, span):
     return series.ewm(span=span, adjust=False).mean()
@@ -288,3 +295,29 @@ def active_universe(sig_date, conn=None):
         'symbols': active,
         'counts': counts,
     }
+
+
+def get_s1_stock_universe(sig_date, conn=None, generate_if_missing=True):
+    """Return the sorted S1 stock universe for ``sig_date``.
+
+    The single source of truth for both the live runner and backtests is the
+    point-in-time snapshot stored in ``universe_snapshots`` under
+    (``S1_STOCK_PIT_MODE``, ``S1_STOCK_PIT_SOURCE``).  If the snapshot is missing
+    and ``generate_if_missing`` is set, it is built via
+    ``universe_snapshot.snapshot_s1_stock`` (which uses ``active_universe`` and
+    persists under the same keys) and re-read, so the store stays authoritative.
+    """
+    own = conn is None
+    conn = conn or db_module.get_conn()
+    try:
+        rows = db_module.load_universe_snapshot(
+            conn, S1_STOCK_PIT_MODE, sig_date, S1_STOCK_PIT_SOURCE)
+        if not rows and generate_if_missing:
+            import universe_snapshot  # deferred: avoids circular import
+            universe_snapshot.snapshot_s1_stock(sig_date, conn=conn)
+            rows = db_module.load_universe_snapshot(
+                conn, S1_STOCK_PIT_MODE, sig_date, S1_STOCK_PIT_SOURCE)
+        return sorted(r['symbol'] for r in rows)
+    finally:
+        if own:
+            conn.close()

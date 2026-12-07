@@ -82,8 +82,8 @@ def _send_slack(mode, msg, alert=False, no_slack=False):
 
 def _pool(mode, conn, sig_date):
     if mode == STOCK_MODE:
-        result = cmo_universe.active_universe(sig_date, conn=conn)
-        return sorted(result['symbols'])
+        # Single source of truth: the same PIT snapshot the backtest reads.
+        return cmo_universe.get_s1_stock_universe(sig_date, conn=conn)
     return sorted(symbol for _, symbol in db_module.get_all_tickers(conn, is_etf=True))
 
 
@@ -160,8 +160,8 @@ def _signals(d, w, sig_date):
     return active
 
 
-def _signals_by_mode(d, mode):
-    """Return (targets, late) for the latest settled bar.
+def _signals_by_mode(d, mode, start_date=None):
+    """Return (targets, late, prestart) for the latest settled bar.
 
     `targets` is the set currently held by the signal (buy->sell replay).
     `late` marks symbols whose current up-leg has rolled over from its own
@@ -171,9 +171,15 @@ def _signals_by_mode(d, mode):
     held_qty==0 to decide that it is a new entry.  Callers use `late` only to
     skip *opening* new positions; held names, exits and rebalance-adds are
     unaffected.
+
+    `prestart` marks names currently in the buy-state whose contiguous run began
+    *before* `start_date` (the S1 arming date).  They are excluded from NEW
+    entries so a go-live does not inherit a pre-existing trend; exits, holds and
+    rebalance-adds are unaffected.
     """
     active = set()
     late = set()
+    prestart = set()
     for symbol in d.columns:
         closes = d[symbol].dropna()
         if len(closes) < cmo_core.WARMUP_BARS + 1:
@@ -182,24 +188,31 @@ def _signals_by_mode(d, mode):
                                   ma_type='wma')
         arr = cmo_core.build_signal_arrays(ind, mode=mode)
         held = False
+        run_start = None
         for i in range(len(closes)):
             if not held and bool(arr['buy'][i]):
                 held = True
+                run_start = i
             elif held and bool(arr['sell'][i]):
                 held = False
+                run_start = None
         if held:
             active.add(symbol)
+            if start_date is not None and run_start is not None:
+                started = pd.Timestamp(closes.index[run_start]).date()
+                if started < start_date:
+                    prestart.add(symbol)
         if bool(arr['late'][-1]):
             late.add(symbol)
-    return active, late
+    return active, late, prestart
 
 
-def _signals_ema_cmo_macd(d):
-    return _signals_by_mode(d, SIGNAL_EMA_CMO_MACD)
+def _signals_ema_cmo_macd(d, start_date=None):
+    return _signals_by_mode(d, SIGNAL_EMA_CMO_MACD, start_date)
 
 
-def _signals_ema_cmo_macd_state(d):
-    return _signals_by_mode(d, SIGNAL_EMA_CMO_MACD_STATE)
+def _signals_ema_cmo_macd_state(d, start_date=None):
+    return _signals_by_mode(d, SIGNAL_EMA_CMO_MACD_STATE, start_date)
 
 
 def _entry_gate_enabled(mode, choice):
@@ -215,6 +228,21 @@ def _resolve_signal(mode, choice):
     if choice == SIGNAL_AUTO:
         return SIGNAL_EMA_CMO_MACD_STATE
     return choice
+
+
+def _resolve_s1_start_date(cli_value):
+    """Resolve the S1 no-inherited-trend arming date (strategy-scoped).
+
+    Precedence: ``--s1-start-date`` > env ``S1_START_DATE`` >
+    ``config.S1_START_DATE``.  ``None`` disables arming (legacy behaviour).
+    """
+    raw = (cli_value or os.environ.get('S1_START_DATE')
+           or getattr(config, 'S1_START_DATE', None))
+    if not raw:
+        return None
+    if isinstance(raw, date):
+        return raw
+    return date.fromisoformat(str(raw))
 
 
 def _ensure_tables(conn):
@@ -414,13 +442,17 @@ def _run(args):
         all_ok = True
         d, w = _load_history(conn, mode, pool, sig_date)
         signal = _resolve_signal(mode, getattr(args, 'signal', SIGNAL_AUTO))
+        s1_start_date = _resolve_s1_start_date(getattr(args, 's1_start_date', None))
+        if mode != STOCK_MODE:
+            s1_start_date = None  # S1 start-date arming is stock-only
         late = set()
+        prestart = set()
         if signal == SIGNAL_CURRENT:
             targets = _signals(d, w, sig_date)
         elif signal == SIGNAL_EMA_CMO_MACD:
-            targets, late = _signals_ema_cmo_macd(d)
+            targets, late, prestart = _signals_ema_cmo_macd(d, s1_start_date)
         else:
-            targets, late = _signals_ema_cmo_macd_state(d)
+            targets, late, prestart = _signals_ema_cmo_macd_state(d, s1_start_date)
         apply_entry_gate = _entry_gate_enabled(
             mode, getattr(args, 'entry_late', 'stock'))
         if not dry_run:
@@ -432,8 +464,8 @@ def _run(args):
         sim_positions = {s: dict(p) for s, p in positions.items()} if dry_run else None
         exits = set(positions) - targets
         lines.append(f'sig={sig_date} equity=${equity:,.0f} cash=${cash:,.0f} '
-                     f'pool={len(pool)} signal={signal} held={len(positions)} '
-                     f'targets={len(targets)} exits={len(exits)}')
+                     f'pool={len(pool)} signal={signal} start={s1_start_date or "-"} '
+                     f'held={len(positions)} targets={len(targets)} exits={len(exits)}')
         executed_at = _now()
         sell_lines = []
         buy_lines = []
@@ -475,6 +507,7 @@ def _run(args):
             positions = executor._get_alpaca_positions()
         buy_plan = []
         gated = []
+        gated_start = []
         for s in sorted(targets):
             price = _price(s, positions)
             if not price or not each:
@@ -490,6 +523,9 @@ def _run(args):
             if apply_entry_gate and not held_qty and s in late:
                 gated.append(s)
                 continue
+            if s1_start_date is not None and not held_qty and s in prestart:
+                gated_start.append(s)
+                continue
             qty = int(delta / (price * (1 + COST)))
             if qty * price < MIN_TRADE_NOTIONAL:
                 continue
@@ -497,6 +533,9 @@ def _run(args):
             buy_plan.append([s, qty, price, reason])
         if gated:
             lines.append('tail-end skipped new entries: ' + ','.join(sorted(gated)))
+        if gated_start:
+            lines.append('start-date skipped inherited-trend new entries: '
+                         + ','.join(sorted(gated_start)))
         needed = sum(qty * price * (1 + COST) for _, qty, price, _ in buy_plan)
         if needed > cash and needed > 0:
             scale = max(cash * 0.995 / needed, 0.0)
@@ -596,6 +635,10 @@ def main(argv=None):
     p.add_argument('--handover', action='store_true')
     p.add_argument('--skip-gate', action='store_true')
     p.add_argument('--sig-date')
+    p.add_argument('--s1-start-date', dest='s1_start_date', default=None,
+                   help='YYYY-MM-DD (stock only); S1 stock only opens NEW positions whose '
+                        'current signal run began on/after this date (no inherited trend). '
+                        'Falls back to env S1_START_DATE / config.S1_START_DATE')
     p.add_argument('--recap', action='store_true')
     args = p.parse_args(argv)
     if args.recap:

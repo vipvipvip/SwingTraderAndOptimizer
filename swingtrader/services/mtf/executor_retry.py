@@ -158,6 +158,8 @@ def main():
     p.add_argument('--no-slack', action='store_true')
     p.add_argument('--skip-gate', action='store_true')
     p.add_argument('--sig-date')
+    p.add_argument('--s1-start-date',
+                   help='YYYY-MM-DD stock arming date (default: env/config S1_START_DATE)')
     p.add_argument('--entry-late', choices=('off', 'stock', 'both'),
                    help='tail-end new-entry gate (default: s1_live default stock)')
     args = p.parse_args()
@@ -180,6 +182,8 @@ def main():
             argv.extend(['--signal', args.signal])
         if args.entry_late:
             argv.extend(['--entry-late', args.entry_late])
+        if getattr(args, 's1_start_date', None):
+            argv.extend(['--s1-start-date', args.s1_start_date])
         if args.no_execute:
             argv.append('--recap')
         rc = s1_live.main(argv) or rc

@@ -595,6 +595,8 @@ def main():
     p.add_argument('--assume-flat', action='store_true')
     p.add_argument('--skip-gate', action='store_true')
     p.add_argument('--sig-date', help='override settled signal date (YYYY-MM-DD)')
+    p.add_argument('--s1-start-date',
+                   help='YYYY-MM-DD stock arming date (default: env/config S1_START_DATE)')
     p.add_argument('--signal', choices=('auto', 'current', 'ema_cmo_macd',
                                         'ema_cmo_macd_state'),
                    default='auto', help='auto: both legs=ema_cmo_macd_state')
@@ -619,6 +621,8 @@ def main():
         argv.extend(['--signal', args.signal])
     if args.entry_late:
         argv.extend(['--entry-late', args.entry_late])
+    if getattr(args, 's1_start_date', None):
+        argv.extend(['--s1-start-date', args.s1_start_date])
     return s1_live.main(argv)
 
 

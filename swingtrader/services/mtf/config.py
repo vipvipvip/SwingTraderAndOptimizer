@@ -169,6 +169,12 @@ SIZE_BY_TOP_N = True
 REBALANCE_BAND_PCT = 20.0
 MIN_TRADE_NOTIONAL = 500.0
 
+# S1 stock no-inherited-trend arming date (YYYY-MM-DD), stock-only. When set, S1
+# stock only opens NEW positions whose current signal run began on/after this date;
+# positions already held are managed normally. Unset (None) = legacy behaviour.
+# Override with env S1_START_DATE or CLI --s1-start-date.
+S1_START_DATE = os.getenv('S1_START_DATE') or None
+
 # Chase-guard: block re-entry when a symbol's price rises more than a
 # toleranced % above the last SELL (fine-grained against buying back a name
 # right after taking a loss).   It aggressively blocks top-N names the sandbox

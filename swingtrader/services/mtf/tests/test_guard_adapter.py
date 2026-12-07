@@ -217,9 +217,8 @@ class TestS1HandoverOnce(unittest.TestCase):
             patch.object(s1_live, '_market_check', return_value=True),
             patch.object(s1_live.db_module, 'get_all_tickers',
                          return_value=[(1, 'AAA'), (2, 'BBB')]),
-            patch.object(s1_live.cmo_universe, 'active_universe',
-                         return_value={'symbols': ['AAA', 'BBB'],
-                                       'counts': {}, 'week': None}),
+            patch.object(s1_live.cmo_universe, 'get_s1_stock_universe',
+                         return_value=['AAA', 'BBB']),
             patch.object(s1_live, '_claim', return_value=True),
             patch.object(s1_live, '_load_history', return_value=(None, None)),
             patch.object(s1_live, '_signals', return_value={'AAA'}),
@@ -233,7 +232,7 @@ class TestS1HandoverOnce(unittest.TestCase):
             patch.object(s1_live, '_send_slack'),
             patch.object(s1_live, '_record_run'),
             patch.object(s1_live, '_signals_ema_cmo_macd_state',
-                         return_value=({'AAA'}, set())),
+                         return_value=({'AAA'}, set(), set())),
         ]
         entered = [p.start() for p in patches]
         try:
@@ -302,7 +301,8 @@ class TestS1HandoverOnce(unittest.TestCase):
 
 
 class TestS1EntryLateGate(unittest.TestCase):
-    def _run(self, mode, targets, late, positions=None, entry_late='stock'):
+    def _run(self, mode, targets, late, positions=None, entry_late='stock',
+             s1_start_date=None, prestart=()):
         positions = positions or {}
         cash = 10000 - sum(int(p['qty']) * 100 for p in positions.values())
         account = {'equity': '10000', 'cash': str(cash)}
@@ -310,7 +310,7 @@ class TestS1EntryLateGate(unittest.TestCase):
         args = argparse.Namespace(
             mode=mode, signal='auto', dry_run=False, handover=False,
             skip_gate=True, sig_date=date(2026, 11, 23), no_slack=True,
-            recap=False, entry_late=entry_late)
+            recap=False, entry_late=entry_late, s1_start_date=s1_start_date)
         patches = [
             patch.object(s1_live.db_module, 'get_conn', return_value=_FakeConn()),
             patch.object(s1_live, '_ensure_tables'),
@@ -319,13 +319,12 @@ class TestS1EntryLateGate(unittest.TestCase):
             patch.object(s1_live, '_market_check', return_value=True),
             patch.object(s1_live.db_module, 'get_all_tickers',
                          return_value=[(1, 'AAA'), (2, 'BBB')]),
-            patch.object(s1_live.cmo_universe, 'active_universe',
-                         return_value={'symbols': ['AAA', 'BBB'],
-                                       'counts': {}, 'week': None}),
+            patch.object(s1_live.cmo_universe, 'get_s1_stock_universe',
+                         return_value=['AAA', 'BBB']),
             patch.object(s1_live, '_claim', return_value=True),
             patch.object(s1_live, '_load_history', return_value=(None, None)),
             patch.object(s1_live, '_signals_ema_cmo_macd_state',
-                         return_value=(set(targets), set(late))),
+                         return_value=(set(targets), set(late), set(prestart))),
             patch.object(executor, '_cancel_all_open_orders'),
             patch.object(executor, '_get_alpaca_positions', return_value=positions),
             patch.object(executor, '_get_account',
@@ -363,6 +362,24 @@ class TestS1EntryLateGate(unittest.TestCase):
         self.assertEqual([a for a in executed if a[4] == 'SELL'], [])
         buys = [(a[2], a[6]) for a in executed if a[4] == 'BUY']
         self.assertEqual(buys, [('BBB', 'daily-entry')])
+
+    def test_stock_skips_inherited_trend_new_entry(self):
+        executed = self._run('stock', ('AAA', 'BBB'), set(), prestart=('AAA',),
+                             s1_start_date=date(2026, 12, 7))
+        buys = [(a[2], a[6]) for a in executed if a[4] == 'BUY']
+        self.assertEqual(buys, [('BBB', 'daily-entry')])
+
+    def test_start_date_without_inherited_trend_enters(self):
+        executed = self._run('stock', ('AAA', 'BBB'), set(), prestart=(),
+                             s1_start_date=date(2026, 12, 7))
+        buys = sorted(a[2] for a in executed if a[4] == 'BUY')
+        self.assertEqual(buys, ['AAA', 'BBB'])
+
+    def test_etf_ignores_start_date_arming(self):
+        executed = self._run('etf', ('AAA', 'BBB'), set(), prestart=('AAA',),
+                             s1_start_date=date(2026, 12, 7))
+        buys = sorted(a[2] for a in executed if a[4] == 'BUY')
+        self.assertEqual(buys, ['AAA', 'BBB'])
 
 
 class TestS1SignalSelection(unittest.TestCase):

@@ -47,7 +47,7 @@ WARMUP_BARS = 80
 
 _MA_TYPES = ('wma', 'ema')
 _WINDOW_MODES = ('armed', 'any_in_window', 'same_bar', 'chain', 'cmo_bb', 'cmo20_state',
-                 'ema_cmo_macd', 'ema_cmo_macd_state')
+                 'ema_cmo_macd', 'ema_cmo_macd_state', 'ema_cmo_macd_state_below')
 _SELL_MODES = ('mirror', 'any')
 
 _NO_DAYS = 10 ** 6
@@ -402,6 +402,12 @@ def build_signal_arrays(ind: dict, window: int = WINDOW, mode: str = 'armed',
         # negatives did NOT trigger — they are near-zero noise while EMA stays up).
         buy_raw = (valid & np.isfinite(ema10) & np.isfinite(bb_mid)
                    & (ema10 > bb_mid) & np.isfinite(cmo) & (cmo > 0) & macd_bull)
+        sell_all = valid & _cross_down_event(ema10, bb_mid)
+    elif mode == 'ema_cmo_macd_state_below':
+        # Research variant: early entry while CMO is just BELOW zero (shallow
+        # pullback inside an uptrend); same EMA-cross-down exit as live S1.
+        buy_raw = (valid & np.isfinite(ema10) & np.isfinite(bb_mid)
+                   & (ema10 > bb_mid) & np.isfinite(cmo) & (cmo < 0) & macd_bull)
         sell_all = valid & _cross_down_event(ema10, bb_mid)
     elif mode == 'cmo20_state':
         # Pure CMO20 state: long while CMO20 > 0, flat while <= 0. Research-only variant.

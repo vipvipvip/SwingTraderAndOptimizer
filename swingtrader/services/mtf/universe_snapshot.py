@@ -26,6 +26,10 @@ def _price_on_or_before(close_df, sig_date, symbol):
     if symbol not in close_df.columns:
         return None
     s = close_df[symbol].dropna()
+    if s.empty:
+        return None
+    s = s.copy()
+    s.index = pd.to_datetime(s.index)
     s = s[s.index <= pd.Timestamp(sig_date)]
     if s.empty:
         return None
@@ -72,14 +76,14 @@ def snapshot_s1_stock(sig_date, conn=None, generated_at=None):
             for sym in sorted(symbols):
                 rows.append({'symbol': sym, 'price': _price_on_or_before(dclose, sig_date, sym),
                              'extra': {'week': str(week) if week else None}})
-            db_module.save_universe_snapshot(conn, 's1_stock', sig_date, source, rows, generated_at=ts)
+            db_module.save_universe_snapshot(conn, cmo_universe.S1_STOCK_PIT_MODE, sig_date, source, rows, generated_at=ts)
         combined_rows = []
         for i, sym in enumerate(sorted(combined), 1):
             sources = [s for s, ss in src_sets.items() if sym in ss]
             combined_rows.append({'symbol': sym, 'price': _price_on_or_before(dclose, sig_date, sym),
                                   'rank': i, 'extra': {'sources': sources, 'week': str(week) if week else None}})
-        db_module.save_universe_snapshot(conn, 's1_stock', sig_date, 'combined', combined_rows, generated_at=ts)
-        return {'mode': 's1_stock', 'as_of_date': sig_date, 'week': week,
+        db_module.save_universe_snapshot(conn, cmo_universe.S1_STOCK_PIT_MODE, sig_date, 'combined', combined_rows, generated_at=ts)
+        return {'mode': cmo_universe.S1_STOCK_PIT_MODE, 'as_of_date': sig_date, 'week': week,
                 'counts': {k: len(v) for k, v in src_sets.items()}, 'combined': len(combined), 'generated_at': ts}
     finally:
         if own:
