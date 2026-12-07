@@ -369,9 +369,9 @@ def _ensure_daily_data(conn, mode, now, today, fresh=False):
         # thin names with no provider bar can't decide the day. The old fixed
         # MISSING_TOLERANCE (5) meant 6 such tickers cost ~15 min of futile
         # populate/compute retries and then aborted the leg (2026-09-28) — and
-        # that abort is now cheap anyway: `executor_retry.py` re-runs this whole
-        # step every 30m until market close, and a real outage (well under 99%)
-        # still triggers the backfill retries below.
+        # that abort is now cheap anyway: the readiness gate/self-heal is the
+        # backstop (the legacy retry loop was removed 2026-12-07), and a real
+        # outage (well under 99%) still triggers the backfill retries below.
         missing = expected - today_count
         if today_count >= trade_floor_required:
             print(f'[MTF] Data nearly complete: {today_count}/{expected} {MODE_LABEL[mode]} '
@@ -1409,8 +1409,8 @@ def run_all(live=False, strategy='emasma', dry_run=False, fresh=False,
     """Evening scoring (default) or morning execution (live=True).
 
     Returns True only when EVERY mode succeeded — sector/regime info is
-    informational and does not count. The exit code mirrors this so
-    executor_retry.py can retry a partial failure instead of ending the day.
+    informational and does not count. The exit code mirrors this so a partial
+    failure is visible to callers/health checks.
 
     send_slack=False suppresses only the DIGEST post (the executor's retry score
     step uses this; its execute step posts the single daily message). Alerts are
@@ -1498,10 +1498,7 @@ if __name__ == '__main__':
     parser.add_argument('--dry-run', action='store_true',
                         help='execute path: report pending buys/sells without placing orders')
     parser.add_argument('--no-slack', action='store_true',
-                        help='suppress the DIGEST Slack post (crash/data alerts still send). '
-                             'Used by executor_retry for the retry score step: the execute '
-                             'step emits the single morning message instead, so the two can '
-                             'never disagree (2026-10-15 "no changes" vs 10 buys).')
+                        help='suppress the DIGEST Slack post (crash/data alerts still send).')
     parser.add_argument('--fresh', action='store_true',
                         help='score/execute path: use TODAY\'s (intraday, partial-day) bars as the '
                              'signal date instead of the last complete date. DEAD since 2026-10-02: '

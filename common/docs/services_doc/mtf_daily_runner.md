@@ -238,8 +238,8 @@ All files live under `swingtrader/services/mtf/`:
 
 | File | Purpose |
 |------|---------|
-| `runner.py` | One step per invocation: `--action score` (settled-bar scoring on `sig_date=guard_date`, saves pending) or `--action execute` (morning fills). Both legs scored with emasma (`--strategy emasma`). Exits non-zero if any leg failed or produced no candidates — `executor_retry.py` depends on that |
-| `executor_retry.py` | What the 10:25 unit actually runs: retry the score step every 30m until it succeeds for BOTH legs or 16:00 ET, then execute once and exit. Give-up posts a red Slack alert with the last `mtf_runs` status per leg |
+| `runner.py` | Historical: one step per invocation (`--action score` / `--action execute`). `--action score --mode etf` now calls `s1_live._recap('etf')` and exits; other paths are off-live |
+| `executor_retry.py` | **Dispatch-only (2026-12-07):** translates CLI flags and calls `s1_live.main(['--mode', 'etf', ...])`. The legacy 30m retry loop was removed; the readiness gate is the backstop |
 | `config.py` | DB creds, scoring params (TOP_N=25, ETF_TOP_N=3, EMA/SMA periods, cost, capital) |
 | `db.py` | Scanner DB access + `mtf_pending`/`mtf_runs`/`mtf_positions`/`mtf_trades` state |
 | `executor.py` | Alpaca order executor (mode-dependent keys: stock #PA368CPXNS13, etf #PA3U8GZ96PEN — from `mtf/.env`); `reconcile_trades()` rebuilds `mtf_trades` from Alpaca fills; `market_gate_off=True` liquidates the stock book and skips buys |
@@ -248,11 +248,10 @@ All files live under `swingtrader/services/mtf/`:
 | `format_etf.py` | Shared ETF P&L table formatting (Slack + show_picks) |
 | `health_check.py` | DB-backed health checks (mtf_runs staleness, pending status, data freshness) |
 | `.env` | Environment variables (DB creds, Slack webhook URL) |
-| `data/mtf_picks_stock.csv` | Daily stock top-N picks with scores and components (pick history) |
-| `data/mtf_picks_etf.csv` | Daily ETF top-N picks with scores and components (pick history) |
+| ~~`data/mtf_picks_{stock,etf}.csv`~~ | ⛔ **removed 2026-12-07** — legacy pick history, superseded by `mtf_pending`/`s1_runs` |
 | ~~`systemd/swingtrader-scanner-hourly.{service,timer}`~~ | ⛔ **removed 2026-10-05** — hourly capture; table and script purged 2026-10-02, units uninstalled 10-05 |
-| `systemd/swingtrader-mtf-scorer.{service,timer}` | DISABLED 2026-08-27 (score is inline in the executor); kept for manual/analytics use |
-| `systemd/swingtrader-mtf-executor.{service,timer}` | emasma executor (once/day at 10:25): `ExecStart=executor_retry.py` — score (retried to market close) then `--action execute`, both `--strategy emasma` on settled daily bars; no `--fresh`. `TimeoutStartSec=6h` backstop (`RuntimeMaxSec` is ignored on `Type=oneshot`) |
+| `systemd/swingtrader-s1-recap.{service,timer}` | Renamed from `mtf-scorer` 2026-12-07; enabled 16:45 S1 ETF recap (`runner.py --action score --mode etf` → `s1_live._recap`), no orders |
+| `systemd/swingtrader-s1-etf.{service,timer}` | Renamed from `mtf-executor` 2026-12-07; 10:25 S1 ETF executor — `ExecStart=executor_retry.py --mode etf` (→ `s1_live.py`). `TimeoutStartSec=6h` backstop (`RuntimeMaxSec` is ignored on `Type=oneshot`) |
 
 ## Backtest Results (Multi-TF Daily Rebalance) — ⚠️ signal-quality only, not returns
 
