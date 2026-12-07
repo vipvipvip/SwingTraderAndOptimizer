@@ -142,25 +142,6 @@ def main():
         else:
             ok('[pending] no outstanding execution')
 
-        # ── Pick-history CSVs (per mode) ──
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        data_dir = os.path.join(base_dir, 'data')
-        csv_variants = [
-            ('mtf_picks_stock.csv', 'picks stocks'),
-            ('mtf_picks_etf.csv', 'picks ETFs'),
-        ]
-        if os.path.exists(data_dir):
-            any_picks = False
-            for fname, label in csv_variants:
-                fp = os.path.join(data_dir, fname)
-                if os.path.exists(fp):
-                    any_picks = True
-                    ok(f'CSV [{label}] exists')
-            if not any_picks:
-                warn('No picks CSVs yet')
-        else:
-            warn('No data directory (not yet run)')
-
     finally:
         conn.close()
 
