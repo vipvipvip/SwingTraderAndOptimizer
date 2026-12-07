@@ -408,6 +408,18 @@ def _price(symbol, positions):
     return float(price or 0)
 
 
+def _sync_leg_positions(conn, mode, positions, lines):
+    """Reconcile mtf_positions for this leg to the broker's current holdings so
+    the data-readiness gate, rs_watchlist and reports see S1's real book."""
+    holdings = {}
+    for s, p in positions.items():
+        q = _qty(p)
+        if q > 0:
+            holdings[s] = (q, float(p.get('avg_entry_price') or 0) or None)
+    up, cleared = db_module.sync_positions(conn, mode == ETF_MODE, holdings)
+    lines.append(f'positions sync: {up} held, {cleared} cleared')
+
+
 def _run(args):
     mode = args.mode
     dry_run = args.dry_run
@@ -556,6 +568,12 @@ def _run(args):
                 if dry_run:
                     sim_positions[s] = {'qty': _qty(sim_positions.get(s, {})) + qty,
                                         'avg_entry_price': price}
+        if not dry_run:
+            final = executor._get_alpaca_positions_or_none()
+            if final is None:
+                lines.append('positions sync skipped (position fetch failed)')
+            else:
+                _sync_leg_positions(conn, mode, final, lines)
         lines.extend(sell_lines)
         lines.extend(buy_lines)
         lines.append(','.join(sorted(positions.keys())))

@@ -5,7 +5,7 @@ import os
 import sys
 import unittest
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -226,6 +226,9 @@ class TestS1HandoverOnce(unittest.TestCase):
             patch.object(executor, '_cancel_all_open_orders'),
             patch.object(executor, '_get_alpaca_positions',
                          side_effect=[positions, {'AAA': positions['AAA']}]),
+            patch.object(executor, '_get_alpaca_positions_or_none',
+                         return_value={'AAA': positions['AAA']}),
+            patch.object(s1_live.db_module, 'sync_positions', return_value=(0, 0)),
             patch.object(executor, '_get_account', side_effect=accounts),
             patch.object(s1_live, '_execute_order',
                          side_effect=lambda *a, **k: executed.append(a) or True),
@@ -302,13 +305,14 @@ class TestS1HandoverOnce(unittest.TestCase):
 
 class TestS1EntryLateGate(unittest.TestCase):
     def _run(self, mode, targets, late, positions=None, entry_late='stock',
-             s1_start_date=None, prestart=()):
+             s1_start_date=None, prestart=(), dry_run=False, sync_mock=None,
+             final_positions=None):
         positions = positions or {}
         cash = 10000 - sum(int(p['qty']) * 100 for p in positions.values())
         account = {'equity': '10000', 'cash': str(cash)}
         executed = []
         args = argparse.Namespace(
-            mode=mode, signal='auto', dry_run=False, handover=False,
+            mode=mode, signal='auto', dry_run=dry_run, handover=False,
             skip_gate=True, sig_date=date(2026, 11, 23), no_slack=True,
             recap=False, entry_late=entry_late, s1_start_date=s1_start_date)
         patches = [
@@ -327,6 +331,11 @@ class TestS1EntryLateGate(unittest.TestCase):
                          return_value=(set(targets), set(late), set(prestart))),
             patch.object(executor, '_cancel_all_open_orders'),
             patch.object(executor, '_get_alpaca_positions', return_value=positions),
+            patch.object(executor, '_get_alpaca_positions_or_none',
+                         return_value=(positions if final_positions is None
+                                       else final_positions)),
+            patch.object(s1_live.db_module, 'sync_positions',
+                         sync_mock or Mock(return_value=(0, 0))),
             patch.object(executor, '_get_account',
                          side_effect=[dict(account), dict(account)]),
             patch.object(s1_live, '_price', return_value=100.0),
@@ -380,6 +389,22 @@ class TestS1EntryLateGate(unittest.TestCase):
                              s1_start_date=date(2026, 12, 7))
         buys = sorted(a[2] for a in executed if a[4] == 'BUY')
         self.assertEqual(buys, ['AAA', 'BBB'])
+
+    def test_live_run_syncs_positions_for_leg(self):
+        positions = {'AAA': {'qty': '10', 'current_price': '100',
+                             'avg_entry_price': '95'}}
+        sync = Mock(return_value=(1, 0))
+        self._run('stock', ('AAA',), set(), positions,
+                  final_positions=positions, sync_mock=sync)
+        sync.assert_called_once()
+        _conn, is_etf, holdings = sync.call_args.args
+        self.assertFalse(is_etf)
+        self.assertEqual(holdings, {'AAA': (10, 95.0)})
+
+    def test_dry_run_does_not_sync_positions(self):
+        sync = Mock(return_value=(0, 0))
+        self._run('stock', ('AAA',), set(), dry_run=True, sync_mock=sync)
+        sync.assert_not_called()
 
 
 class TestS1SignalSelection(unittest.TestCase):

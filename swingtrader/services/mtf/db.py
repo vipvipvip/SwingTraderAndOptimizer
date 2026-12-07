@@ -329,6 +329,46 @@ def delete_position(conn, ticker_id):
     conn.commit()
 
 
+def sync_positions(conn, is_etf, holdings):
+    """Reconcile mtf_positions rows for ONE leg (stock vs ETF) to broker holdings.
+
+    `holdings` is {symbol: (quantity, entry_price_or_None)}. Only rows whose
+    ticker belongs to this leg (tbl_stock_tickers.is_etf) are touched, so the
+    stock and ETF accounts never stomp each other (the table has no mode column).
+    Returns (upserted, cleared). Safe to call with {} to record a flat book.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            'SELECT p.ticker_id, p.symbol FROM mtf_positions p '
+            'JOIN tbl_stock_tickers t ON t.id = p.ticker_id WHERE t.is_etf = %s',
+            (is_etf,))
+        existing = {sym: tid for tid, sym in cur.fetchall()}
+        cur.execute(
+            'SELECT symbol, id FROM tbl_stock_tickers WHERE symbol = ANY(%s) AND is_etf = %s',
+            (list(holdings.keys()), is_etf))
+        tid_by_sym = {sym: tid for sym, tid in cur.fetchall()}
+        upserted = 0
+        for sym, (qty, price) in holdings.items():
+            tid = tid_by_sym.get(sym)
+            if tid is None:
+                continue
+            cur.execute(
+                'INSERT INTO mtf_positions '
+                '(ticker_id, symbol, quantity, entry_price, entry_at, updated_at) '
+                'VALUES (%s, %s, %s, %s, NOW(), NOW()) '
+                'ON CONFLICT (ticker_id) DO UPDATE SET '
+                'quantity = EXCLUDED.quantity, '
+                'entry_price = COALESCE(EXCLUDED.entry_price, mtf_positions.entry_price), '
+                'updated_at = NOW()',
+                (tid, sym, qty, price))
+            upserted += 1
+        stale = [tid for sym, tid in existing.items() if sym not in holdings]
+        if stale:
+            cur.execute('DELETE FROM mtf_positions WHERE ticker_id = ANY(%s)', (stale,))
+    conn.commit()
+    return upserted, len(stale)
+
+
 def insert_trade(conn, ticker_id, symbol, side, quantity, price, executed_at,
                  pnl_dollar=None, pnl_pct=None):
     with conn.cursor() as cur:

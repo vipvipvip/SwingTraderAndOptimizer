@@ -235,12 +235,20 @@ def _get_alpaca_position(symbol):
         return None
 
 
-def _get_alpaca_positions():
+def _get_alpaca_positions_or_none():
+    """Alpaca positions, or None on an HTTP error.
+
+    Callers that reconcile local state must be able to tell a failed fetch from
+    a genuinely flat book — `{}` for both would let an API hiccup wipe the DB."""
     url = f'{config.ALPACA_BASE_URL}/v2/positions'
     resp = _session.get(url, headers=_alpaca_headers(), timeout=_ALPACA_TIMEOUT)
     if resp.status_code >= 400:
-        return {}
+        return None
     return {p['symbol']: p for p in resp.json()}
+
+
+def _get_alpaca_positions():
+    return _get_alpaca_positions_or_none() or {}
 
 
 # Sliding re-entry tolerance: continuous exponential ramp. The longer since
