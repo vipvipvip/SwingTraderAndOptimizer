@@ -150,36 +150,35 @@ def _signals(d, w, sig_date):
             for sym in flags[flags].index:
                 cross_dn_daily.loc[first_day, sym] = True
     held = {s: False for s in d.columns}
+    crossdown = set()
+    last = d.index[-1] if len(d.index) else None
     for day in d.index:
         for s in d.columns:
             if not held[s] and bool(cross_up.loc[day, s]):
                 held[s] = True
             elif held[s] and bool(cross_dn_daily.loc[day, s]):
                 held[s] = False
+                if day == last:
+                    crossdown.add(s)
     active = {s for s in d.columns if held[s]}
-    return active
+    return active, crossdown
 
 
 def _signals_by_mode(d, mode, start_date=None):
-    """Return (targets, late, prestart) for the latest settled bar.
+    """Return (targets, late, prestart, crossdown) for the latest settled bar.
 
     `targets` is the set currently held by the signal (buy->sell replay).
+    `crossdown` is symbols whose EMA10/20 cross-down fired on the latest bar
+    (signal exit). Only crossdown drives exits; not being in `targets` does NOT.
     `late` marks symbols whose current up-leg has rolled over from its own
-    peak, i.e. opening a position right now would be at the tail end.  It
-    includes names the *signal* already holds, because the account may be flat
-    and catching up (go-live / restart); the caller uses the account's
-    held_qty==0 to decide that it is a new entry.  Callers use `late` only to
-    skip *opening* new positions; held names, exits and rebalance-adds are
-    unaffected.
-
-    `prestart` marks names currently in the buy-state whose contiguous run began
-    *before* `start_date` (the S1 arming date).  They are excluded from NEW
-    entries so a go-live does not inherit a pre-existing trend; exits, holds and
-    rebalance-adds are unaffected.
+    peak (skip new entries only; held/exits unaffected).
+    `prestart` marks names in buy-state whose run began before `start_date`
+    (skip new entries only).
     """
     active = set()
     late = set()
     prestart = set()
+    crossdown = set()
     for symbol in d.columns:
         closes = d[symbol].dropna()
         if len(closes) < cmo_core.WARMUP_BARS + 1:
@@ -189,6 +188,7 @@ def _signals_by_mode(d, mode, start_date=None):
         arr = cmo_core.build_signal_arrays(ind, mode=mode)
         held = False
         run_start = None
+        last = len(closes) - 1
         for i in range(len(closes)):
             if not held and bool(arr['buy'][i]):
                 held = True
@@ -196,6 +196,8 @@ def _signals_by_mode(d, mode, start_date=None):
             elif held and bool(arr['sell'][i]):
                 held = False
                 run_start = None
+            if i == last and bool(arr['sell'][i]):
+                crossdown.add(symbol)
         if held:
             active.add(symbol)
             if start_date is not None and run_start is not None:
@@ -204,7 +206,7 @@ def _signals_by_mode(d, mode, start_date=None):
                     prestart.add(symbol)
         if bool(arr['late'][-1]):
             late.add(symbol)
-    return active, late, prestart
+    return active, late, prestart, crossdown
 
 
 def _signals_ema_cmo_macd(d, start_date=None):
@@ -459,12 +461,13 @@ def _run(args):
             s1_start_date = None  # S1 start-date arming is stock-only
         late = set()
         prestart = set()
+        crossdown = set()
         if signal == SIGNAL_CURRENT:
-            targets = _signals(d, w, sig_date)
+            targets, crossdown = _signals(d, w, sig_date)
         elif signal == SIGNAL_EMA_CMO_MACD:
-            targets, late, prestart = _signals_ema_cmo_macd(d, s1_start_date)
+            targets, late, prestart, crossdown = _signals_ema_cmo_macd(d, s1_start_date)
         else:
-            targets, late, prestart = _signals_ema_cmo_macd_state(d, s1_start_date)
+            targets, late, prestart, crossdown = _signals_ema_cmo_macd_state(d, s1_start_date)
         apply_entry_gate = _entry_gate_enabled(
             mode, getattr(args, 'entry_late', 'stock'))
         if not dry_run:
@@ -474,100 +477,237 @@ def _run(args):
         equity = float(account.get('equity', 0))
         cash = float(account.get('cash', 0))
         sim_positions = {s: dict(p) for s, p in positions.items()} if dry_run else None
-        exits = set(positions) - targets
-        lines.append(f'sig={sig_date} equity=${equity:,.0f} cash=${cash:,.0f} '
-                     f'pool={len(pool)} signal={signal} start={s1_start_date or "-"} '
-                     f'held={len(positions)} targets={len(targets)} exits={len(exits)}')
+
         executed_at = _now()
         sell_lines = []
         buy_lines = []
-        each = equity / len(targets) if targets else 0.0
-        sell_plan = []
-        for s in sorted(exits):
-            qty = _qty(positions[s])
-            if qty:
-                sell_plan.append((s, qty, 'outside-target',
-                                  float(positions[s].get('avg_entry_price') or 0)))
-        for s in sorted(set(positions) & targets):
-            qty = _qty(positions[s])
-            if not qty:
-                continue
-            price = _price(s, positions)
-            if not price or not each:
-                continue
-            drift = (qty * price - each) / each * 100
-            trim = int((qty * price - each) / price)
-            if drift > REBALANCE_BAND_PCT and trim > 0 and trim * price >= MIN_TRADE_NOTIONAL:
-                sell_plan.append((s, trim, 'rebalance-trim',
-                                  float(positions[s].get('avg_entry_price') or 0)))
-        for s, qty, reason, entry_price in sell_plan:
-            ok = _execute_order(mode, conn, s, qty, 'SELL', executed_at, reason,
-                                sell_lines, dry_run, entry_price=entry_price)
-            all_ok = all_ok and ok
-            if ok and dry_run:
-                cash += qty * _price(s, sim_positions) * (1 - COST)
-                left = _qty(sim_positions.get(s, {})) - qty
-                if left > 0:
-                    sim_positions[s]['qty'] = left
-                else:
-                    sim_positions.pop(s, None)
-        if dry_run:
-            positions = sim_positions
+        all_ok = True
+
+        if mode == STOCK_MODE:
+            # Stock only (2026-12-08): exits ONLY on EMA10/20 cross-down.
+            # Not being in signal-active target set is NOT a sell (no outside-target).
+            # Keep existing holds unless cross-down; EW fund new entries by trimming worst losers.
+            exits = {s for s in positions if s in crossdown}
+            kept = {s for s in positions if _qty(positions.get(s, {})) > 0 and s not in exits}
+            desired = set(kept)
+            gated = []
+            gated_start = []
+            for s in sorted(targets):
+                if s in desired:
+                    continue
+                if apply_entry_gate and s in late:
+                    gated.append(s)
+                    continue
+                if s1_start_date is not None and s in prestart:
+                    gated_start.append(s)
+                    continue
+                desired.add(s)
+            lines.append(f'sig={sig_date} equity=${equity:,.0f} cash=${cash:,.0f} '
+                         f'pool={len(pool)} signal={signal} start={s1_start_date or "-"} '
+                         f'held={len(positions)} desired={len(desired)} exits={len(exits)}(ema-crossdown)')
+            if gated:
+                lines.append('tail-end skipped new entries: ' + ','.join(sorted(gated)))
+            if gated_start:
+                lines.append('start-date skipped inherited-trend new entries: '
+                             + ','.join(sorted(gated_start)))
+            each = equity / len(desired) if desired else 0.0
+            # 1) signal exits (EMA cross-down)
+            sell_plan = []
+            for s in sorted(exits):
+                qty = _qty(positions[s])
+                if qty:
+                    sell_plan.append((s, qty, 'ema-cross-down',
+                                      float(positions[s].get('avg_entry_price') or 0)))
+            for s, qty, reason, entry_price in sell_plan:
+                ok = _execute_order(mode, conn, s, qty, 'SELL', executed_at, reason,
+                                    sell_lines, dry_run, entry_price=entry_price)
+                all_ok = all_ok and ok
+                if ok and dry_run:
+                    cash += qty * _price(s, sim_positions) * (1 - COST)
+                    left = _qty(sim_positions.get(s, {})) - qty
+                    if left > 0:
+                        sim_positions[s]['qty'] = left
+                    else:
+                        sim_positions.pop(s, None)
+            if dry_run:
+                positions = sim_positions
+            else:
+                account = executor._get_account()
+                cash = float(account.get('cash', 0))
+                positions = executor._get_alpaca_positions()
+            # 2) buys to EW target (new entries + underweight adds). No winner trims.
+            buy_plan = []
+            for s in sorted(desired):
+                price = _price(s, positions)
+                if not price or not each:
+                    continue
+                held_qty = _qty(positions.get(s, {}))
+                value = held_qty * price
+                drift = (value - each) / each * 100
+                if held_qty and abs(drift) < REBALANCE_BAND_PCT:
+                    continue
+                delta = each - value
+                if delta <= 0:
+                    continue
+                qty = int(delta / (price * (1 + COST)))
+                if qty * price < MIN_TRADE_NOTIONAL:
+                    continue
+                reason = 'rebalance-add' if held_qty else 'daily-entry'
+                buy_plan.append([s, qty, price, reason])
+            # 3) fund buys by selling/trimming worst losers (never sell new targets/cross-down exits).
+            needed = sum(qty * price * (1 + COST) for _, qty, price, _ in buy_plan)
+            if needed > cash and needed > 0:
+                fund_candidates = []
+                buy_syms = {s for s, _, _, _ in buy_plan}
+                for s, pos in positions.items():
+                    held_qty = _qty(pos)
+                    if held_qty <= 0 or s in exits or s in buy_syms:
+                        continue
+                    price = _price(s, positions)
+                    avg = float(pos.get('avg_entry_price') or 0)
+                    if not price or not avg:
+                        continue
+                    pnl_pct = (price - avg) / avg
+                    fund_candidates.append((pnl_pct, (price - avg) * held_qty, s, held_qty, price, avg))
+                for pnl_pct, pnl_usd, s, held_qty, price, avg in sorted(fund_candidates):
+                    if needed <= cash:
+                        break
+                    want_cash = needed - cash
+                    qty = int(min(held_qty, max(1, (want_cash / (price * (1 - COST))) + 0.9999)))
+                    if qty < 1 or qty * price < MIN_TRADE_NOTIONAL:
+                        if qty < 1 and held_qty >= 1 and held_qty * price >= MIN_TRADE_NOTIONAL:
+                            qty = held_qty
+                        else:
+                            continue
+                    reason = f'funding-loss pnl={pnl_pct*100:.1f}%'
+                    ok = _execute_order(mode, conn, s, qty, 'SELL', executed_at, reason,
+                                        sell_lines, dry_run, entry_price=avg)
+                    all_ok = all_ok and ok
+                    if ok:
+                        if dry_run:
+                            cash += qty * price * (1 - COST)
+                            left = _qty(sim_positions.get(s, {})) - qty
+                            if left > 0:
+                                sim_positions[s]['qty'] = left
+                            else:
+                                sim_positions.pop(s, None)
+                            positions = sim_positions
+                        else:
+                            account = executor._get_account()
+                            cash = float(account.get('cash', 0))
+                            positions = executor._get_alpaca_positions()
+            if needed > cash and needed > 0:
+                scale = max(cash * 0.995 / needed, 0.0)
+                for plan in buy_plan:
+                    plan[1] = int(plan[1] * scale)
+            cash_left = cash
+            for s, qty, price, reason in buy_plan:
+                if qty < 1 or qty * price < MIN_TRADE_NOTIONAL:
+                    continue
+                qty = min(qty, int(cash_left / (price * (1 + COST))))
+                if qty < 1:
+                    continue
+                ok = _execute_order(mode, conn, s, qty, 'BUY', executed_at, reason,
+                                    buy_lines, dry_run)
+                all_ok = all_ok and ok
+                if ok:
+                    cash_left -= qty * price * (1 + COST)
+                    if dry_run:
+                        sim_positions[s] = {'qty': _qty(sim_positions.get(s, {})) + qty,
+                                            'avg_entry_price': price}
         else:
-            account = executor._get_account()
-            cash = float(account.get('cash', 0))
-            positions = executor._get_alpaca_positions()
-        buy_plan = []
-        gated = []
-        gated_start = []
-        for s in sorted(targets):
-            price = _price(s, positions)
-            if not price or not each:
-                continue
-            held_qty = _qty(positions.get(s, {}))
-            value = held_qty * price
-            drift = (value - each) / each * 100
-            if held_qty and abs(drift) < REBALANCE_BAND_PCT:
-                continue
-            delta = each - value
-            if delta <= 0:
-                continue
-            if apply_entry_gate and not held_qty and s in late:
-                gated.append(s)
-                continue
-            if s1_start_date is not None and not held_qty and s in prestart:
-                gated_start.append(s)
-                continue
-            qty = int(delta / (price * (1 + COST)))
-            if qty * price < MIN_TRADE_NOTIONAL:
-                continue
-            reason = 'rebalance-add' if held_qty else 'daily-entry'
-            buy_plan.append([s, qty, price, reason])
-        if gated:
-            lines.append('tail-end skipped new entries: ' + ','.join(sorted(gated)))
-        if gated_start:
-            lines.append('start-date skipped inherited-trend new entries: '
-                         + ','.join(sorted(gated_start)))
-        needed = sum(qty * price * (1 + COST) for _, qty, price, _ in buy_plan)
-        if needed > cash and needed > 0:
-            scale = max(cash * 0.995 / needed, 0.0)
-            for plan in buy_plan:
-                plan[1] = int(plan[1] * scale)
-        cash_left = cash
-        for s, qty, price, reason in buy_plan:
-            if qty < 1 or qty * price < MIN_TRADE_NOTIONAL:
-                continue
-            qty = min(qty, int(cash_left / (price * (1 + COST))))
-            if qty < 1:
-                continue
-            ok = _execute_order(mode, conn, s, qty, 'BUY', executed_at, reason,
-                                buy_lines, dry_run)
-            all_ok = all_ok and ok
-            if ok:
-                cash_left -= qty * price * (1 + COST)
-                if dry_run:
-                    sim_positions[s] = {'qty': _qty(sim_positions.get(s, {})) + qty,
-                                        'avg_entry_price': price}
+            # ETF path unchanged (legacy S1 target/OT/rebalance logic).
+            exits = set(positions) - targets
+            lines.append(f'sig={sig_date} equity=${equity:,.0f} cash=${cash:,.0f} '
+                         f'pool={len(pool)} signal={signal} start={s1_start_date or "-"} '
+                         f'held={len(positions)} targets={len(targets)} exits={len(exits)}')
+            each = equity / len(targets) if targets else 0.0
+            sell_plan = []
+            for s in sorted(exits):
+                qty = _qty(positions[s])
+                if qty:
+                    sell_plan.append((s, qty, 'outside-target',
+                                      float(positions[s].get('avg_entry_price') or 0)))
+            for s in sorted(set(positions) & targets):
+                qty = _qty(positions[s])
+                if not qty:
+                    continue
+                price = _price(s, positions)
+                if not price or not each:
+                    continue
+                drift = (qty * price - each) / each * 100
+                trim = int((qty * price - each) / price)
+                if drift > REBALANCE_BAND_PCT and trim > 0 and trim * price >= MIN_TRADE_NOTIONAL:
+                    sell_plan.append((s, trim, 'rebalance-trim',
+                                      float(positions[s].get('avg_entry_price') or 0)))
+            for s, qty, reason, entry_price in sell_plan:
+                ok = _execute_order(mode, conn, s, qty, 'SELL', executed_at, reason,
+                                    sell_lines, dry_run, entry_price=entry_price)
+                all_ok = all_ok and ok
+                if ok and dry_run:
+                    cash += qty * _price(s, sim_positions) * (1 - COST)
+                    left = _qty(sim_positions.get(s, {})) - qty
+                    if left > 0:
+                        sim_positions[s]['qty'] = left
+                    else:
+                        sim_positions.pop(s, None)
+            if dry_run:
+                positions = sim_positions
+            else:
+                account = executor._get_account()
+                cash = float(account.get('cash', 0))
+                positions = executor._get_alpaca_positions()
+            buy_plan = []
+            gated = []
+            gated_start = []
+            for s in sorted(targets):
+                price = _price(s, positions)
+                if not price or not each:
+                    continue
+                held_qty = _qty(positions.get(s, {}))
+                value = held_qty * price
+                drift = (value - each) / each * 100
+                if held_qty and abs(drift) < REBALANCE_BAND_PCT:
+                    continue
+                delta = each - value
+                if delta <= 0:
+                    continue
+                if apply_entry_gate and not held_qty and s in late:
+                    gated.append(s)
+                    continue
+                if s1_start_date is not None and not held_qty and s in prestart:
+                    gated_start.append(s)
+                    continue
+                qty = int(delta / (price * (1 + COST)))
+                if qty * price < MIN_TRADE_NOTIONAL:
+                    continue
+                reason = 'rebalance-add' if held_qty else 'daily-entry'
+                buy_plan.append([s, qty, price, reason])
+            if gated:
+                lines.append('tail-end skipped new entries: ' + ','.join(sorted(gated)))
+            if gated_start:
+                lines.append('start-date skipped inherited-trend new entries: '
+                             + ','.join(sorted(gated_start)))
+            needed = sum(qty * price * (1 + COST) for _, qty, price, _ in buy_plan)
+            if needed > cash and needed > 0:
+                scale = max(cash * 0.995 / needed, 0.0)
+                for plan in buy_plan:
+                    plan[1] = int(plan[1] * scale)
+            cash_left = cash
+            for s, qty, price, reason in buy_plan:
+                if qty < 1 or qty * price < MIN_TRADE_NOTIONAL:
+                    continue
+                qty = min(qty, int(cash_left / (price * (1 + COST))))
+                if qty < 1:
+                    continue
+                ok = _execute_order(mode, conn, s, qty, 'BUY', executed_at, reason,
+                                    buy_lines, dry_run)
+                all_ok = all_ok and ok
+                if ok:
+                    cash_left -= qty * price * (1 + COST)
+                    if dry_run:
+                        sim_positions[s] = {'qty': _qty(sim_positions.get(s, {})) + qty,
+                                            'avg_entry_price': price}
         if not dry_run:
             final = executor._get_alpaca_positions_or_none()
             if final is None:

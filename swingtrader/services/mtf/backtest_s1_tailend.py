@@ -168,9 +168,19 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, entry_mode='ema_c
             if j is not None and s.held[j]:
                 targets.add(sym)
 
+        stock_rule = pit is not None  # stock PIT leg: cross-down exits only, fund losers
+
+        # exits
         for sym in list(shares):
-            if sym in targets:
-                continue
+            if stock_rule:
+                s = S[sym]
+                jt = s.idx.get(dt)
+                crossdown = bool(s._arr['sell'][jt]) if jt is not None else False
+                if not crossdown:
+                    continue
+            else:
+                if sym in targets:
+                    continue
             s = S[sym]
             j = s.idx.get(nd)
             if j is None:
@@ -190,26 +200,40 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, entry_mode='ema_c
             ntr += 1
             del shares[sym]
 
-        if not targets:
-            continue
-
-        skip = set()
-        if gate_on:
-            for sym in targets:
-                if shares.get(sym, 0.0) > 0:
+        # desired set
+        if stock_rule:
+            desired = {sym for sym in shares}
+            skip = set()
+            for sym in sorted(targets):
+                if sym in desired:
                     continue
                 s = S[sym]
                 jt = s.idx.get(dt)
-                if jt is not None and s.late[jt]:
-                    skip.add(sym)
-        blocked += len(skip)
+                if gate_on and shares.get(sym, 0.0) <= 0 and jt is not None and s.late[jt]:
+                    skip.add(sym); blocked += 1; continue
+                desired.add(sym)
+        else:
+            desired = set(targets)
+            skip = set()
+            if gate_on:
+                for sym in targets:
+                    if shares.get(sym, 0.0) > 0:
+                        continue
+                    s = S[sym]
+                    jt = s.idx.get(dt)
+                    if jt is not None and s.late[jt]:
+                        skip.add(sym)
+            blocked += len(skip)
 
-        n_eff = len(targets - skip)
+        if not desired:
+            continue
+
+        n_eff = len(desired - skip)
         each = (eq / n_eff if n_eff else 0.0) if (renorm and gate_on) \
-            else eq / len(targets)
+            else eq / (len(desired - skip) if stock_rule else len(targets))
 
         buys = []
-        for sym in sorted(targets):
+        for sym in sorted(desired):
             if sym in skip:
                 continue
             s = S[sym]
@@ -223,7 +247,7 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, entry_mode='ema_c
             value = q * pxn
             if q > 0:
                 drift = (value - each) / each * 100 if each else 0.0
-                if drift > BAND:
+                if (not stock_rule) and drift > BAND:
                     trim = int((value - each) / pxn)
                     if trim > 0 and trim * pxn >= MIN_NOTIONAL:
                         sh_before = shares[sym]
@@ -243,6 +267,34 @@ def run(S, gdates, pool_syms, gate_on, pit=None, renorm=False, entry_mode='ema_c
             buys.append((sym, qty, pxn))
 
         need = sum(qty * pxn * (1 + COST) for _, qty, pxn in buys)
+        if stock_rule and need > cash and need > 0:
+            buy_syms = {sym for sym, _, _ in buys}
+            losers = []
+            for sym, q in shares.items():
+                if q <= 0 or sym in buy_syms:
+                    continue
+                s = S[sym]; jn = s.idx.get(nd)
+                if jn is None: continue
+                pxn = s.open[jn]
+                avg = (basis.get(sym, 0.0) / q) if q else 0.0
+                if not np.isfinite(pxn) or pxn <= 0 or avg <= 0: continue
+                losers.append(((pxn - avg) / avg, (pxn - avg) * q, sym, q, pxn, avg))
+            for pnl_pct, pnl_usd, sym, q, pxn, avg in sorted(losers):
+                total_need = sum(qty * pxn2 * (1 + COST) for _, qty, pxn2 in buys)
+                if total_need <= cash: break
+                want_cash = total_need - cash
+                qty = int(min(q, max(1, (want_cash / (pxn * (1 - COST))) + 0.9999)))
+                if qty < 1 or qty * pxn < MIN_NOTIONAL:
+                    if q * pxn >= MIN_NOTIONAL: qty = int(q)
+                    else: continue
+                proceeds = qty * pxn * (1 - COST)
+                pnl = proceeds - avg * qty
+                if qty >= q - 1e-9:
+                    qty = q; proceeds = q * pxn * (1 - COST); pnl = proceeds - basis.get(sym,0.0)
+                    cash += proceeds; basis[sym]=0.0; del shares[sym]
+                else:
+                    cash += proceeds; shares[sym]-=qty; basis[sym]-=avg*qty
+                ntr += 1; closed += 1; wins += 1 if pnl > 0 else 0
         scale = min(1.0, cash * 0.995 / need) if need > 0 else 1.0
         for sym, qty, pxn in buys:
             qty = int(qty * scale)
